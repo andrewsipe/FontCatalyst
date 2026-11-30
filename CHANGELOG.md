@@ -72,10 +72,6 @@ FontCore 0.7.0 vendored (see `FontCore/VENDOR.md`). Its file collector now skips
 
 ### Changed
 - When every font found sits inside folders from an earlier run and nothing is gathered, FontCatalyst says so and names the folders (instead of "No TTF, OTF, WOFF, or WOFF2 files found"), and points to `-ct`. When only some are skipped, it says how many.
-
-## [Unreleased]
-
-### Changed
 - Install and update instructions use `uv tool install` / `uv tool upgrade` (pipx is no longer mentioned).
 
 ## [1.3.9] - 2026-11-22
