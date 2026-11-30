@@ -1,108 +1,104 @@
-# Font Catalyst
+# FontCatalyst
 
-**Version 1.8.0**
+**Version 1.8.0** · [Docs](https://andrewsipe.github.io/FontCatalyst/)
 
-Decompress WOFF and WOFF2 to the TTF or OTF that is already inside them, then report a short structural check. A TTX rebuild is a repair you ask for — not the way a webfont enters the collection.
+Fonts downloaded from websites usually come as WOFF or WOFF2 files. Those are web fonts: a normal font packed for faster downloads, which your Mac or PC can't install directly.
 
-**Docs:** [Review, flags, and convert](https://andrewsipe.github.io/FontCatalyst/) · also `fontcatalyst --help`
+`fontcatalyst` unpacks them back into the TTF or OTF that was inside all along, without rebuilding anything, then gives each font a quick health check. It can also pack fonts into WOFF2, and check and repair a font's OpenType features.
+
+## What it does
+
+- **Unpacks web fonts.** WOFF and WOFF2 become installable TTF or OTF files. Nothing inside the font is changed.
+- **Checks each font.** Opens every table and reports good, questionable, bad or error, with the reason on the same line.
+- **Repairs only what the check found**, and only when you ask with `--repair`.
+- **Tidies up afterwards**, if you want: originals into `_archive`, problem fonts into `_quarantine`.
+- **Converts** to WOFF2, WOFF, or from TrueType to OTF outlines.
 
 ## Install
 
-Preferred: [uv](https://docs.astral.sh/uv/):
+You need [uv](https://docs.astral.sh/uv/), a small tool that installs Python command-line apps:
 
 ```bash
 uv tool install "fontcatalyst[otf] @ git+https://github.com/andrewsipe/FontCatalyst.git"
-# later: uv tool upgrade fontcatalyst
 ```
 
-`[otf]` installs skia-pathops and cffsubr, used only by `convert -2 otf`. Overlap removal keeps crossing contours from painting as holes. Subroutinization makes the CFF smaller. If either step cannot run, the conversion still writes the font. The plain install, without `[otf]`, does the refit and skips those two steps. The extra needs Python 3.10+.
+To update later, run `uv tool upgrade fontcatalyst`. The `[otf]` part adds two helpers used only when converting to OTF; leave it off if you never do that.
 
-From a clone: `uv tool install --editable '.[otf]'` (edits take effect immediately).
+## Try it
 
-Requires Python 3.9+. Formats: TTF, OTF, WOFF, WOFF2 (Brotli is installed with the package).
-
-## Quick start
+Unpacking writes new files next to the web fonts and leaves the originals in place:
 
 ```bash
-# Unwrap webfonts next to the originals and print pass / fail
-fontcatalyst fonts/ -r
-
-# Sort into _converted_top/, _archive/, and _quarantine/ (only if something fails)
-fontcatalyst fonts/ -r -ct
-
-# Same sort, per source folder (_converted/, _archive/, …)
-fontcatalyst fonts/ -r -c
-
-# Apply the one fix the check named (coverage sort, or a TTX rebuild)
-fontcatalyst fonts/ -r --repair
+fontcatalyst -r fonts/          # unpack, then print a result for each font
+fontcatalyst -r -ct fonts/      # also sort: new fonts to _converted_top, originals to _archive
 ```
 
-| Result | Meaning |
-|--------|---------|
-| **good** | Decompressed (or already SFNT) file kept as-is |
-| **questionable** | Kept; note only (e.g. color tables) — not rewritten |
-| **bad** | Kept; line names a repair (`structure` / `ttx`) or missing required tables |
-| **error** | Could not open or rebuild — fontTools / `ttx` reason on the line |
+| Result | What it means |
+|---|---|
+| **good** | The font is fine and kept as is |
+| **questionable** | Kept, with a note (for example, color tables) |
+| **bad** | Kept; the line names the repair it needs, or the tables it's missing |
+| **error** | Couldn't be opened; the line says why |
 
-With `-c` or `-ct`, a successful webfont reports both moves: original → `_archive/…`, and the new TTF or OTF that was written.
+Run FontCatalyst first, before the other tools, so they work on installable fonts.
 
-## What the check looks at
+## Part of a set of font tools
 
-Opens the file, decompiles tables, checks Coverage / PairPos order, stored checksums, and a short required-table list (`cmap`, `head`, `hhea`, `hmtx`, `maxp`, `name`, `post`, `OS/2`, plus `glyf`/`loca` or `CFF`; `gvar` or `CFF2` when `fvar` is present). It is not Fontspector.
+FontCatalyst is one of a few small tools for collecting and cleaning up fonts. Each does one job, and they're meant to run in this order:
 
-`--repair` runs only the fix the check named. Missing tables are reported and not invented.
+| Tool | What it does |
+|---|---|
+| **FontCatalyst** | Turns web fonts (WOFF, WOFF2) back into fonts you can install |
+| [Filename_Tools](https://github.com/andrewsipe/Filename_Tools) | Tidies filenames into one pattern |
+| [FileRenamer](https://github.com/andrewsipe/FileRenamer) | Renames font files from the names inside them, and sets aside duplicates |
+| [FontNameID](https://github.com/andrewsipe/FontNameID) | Fixes the names inside the fonts |
+| [FontFixer](https://github.com/andrewsipe/FontFixer) | Fixes italic, bold and other technical settings |
+| [Ebrium](https://github.com/andrewsipe/Ebrium) | Evens out line spacing across a family |
 
-## Convert
+The [run order](https://andrewsipe.github.io/FontCore/run-order.html) page explains why. For variable fonts, [VarFontStudio](https://github.com/andrewsipe/VarFontStudio) is a Mac app for the step after these: planning instances and their names.
 
-`convert` is a separate subcommand. `-2` is `--to`. Each run writes one target. There is no all-formats distribution pack.
+## Reference
+
+### Converting
 
 ```bash
-fontcatalyst convert -2 woff2 fonts/       # lossless Brotli wrap
-fontcatalyst convert -2 woff fonts/        # lossless zlib wrap
-fontcatalyst convert -2 otf Family.ttf     # TTF outlines to CFF
+fontcatalyst convert -2 woff2 fonts/       # pack for the web (lossless)
+fontcatalyst convert -2 otf Family.ttf     # TrueType outlines to CFF
 ```
 
-| `-2` / `--to` | What you get |
-|--------|----------------|
-| `woff`, `woff2` | The same SFNT, in a new container. Outlines and hints stay. `head.modified` stays the time stored in the source. |
-| `otf` | TrueType outlines refit as CFF. TrueType instructions are dropped. Warned every time. |
+`woff` and `woff2` keep the outlines and hints exactly. `otf` refits TrueType outlines as CFF and drops TrueType hinting, with a warning every time. OTF to TTF, and variable TTF to variable OTF, are refused.
 
-OTF to TTF is refused. Variable TTF to variable OTF is refused. A file that is already an OTF is skipped, not reported as an error. `-c` / `-ct` sort that one target the same way as the default command.
+### What the check looks at
 
-## TTX
+It opens the file, reads every table, checks that coverage and kerning tables are in order, checks the stored checksums, and makes sure the required tables are there. `--repair` runs only the fix the check named; a missing table is reported, never invented.
 
-`ttx` the program accepts one file. `fontcatalyst ttx` accepts a directory, and `-r` walks subdirectories, skipping `_archive`, `_quarantine`, and the ttx folders from an earlier run. Each new font is dumped to `.ttx`. If that XML is already there and matches the font, the font stays put and no `#1` file is written. The binary is not rebuilt. That stays on `--repair`, and only when a table will not decompile.
+### TTX
 
-```bash
-fontcatalyst ttx fonts/ -r          # Family.ttx beside each font
-fontcatalyst ttx fonts/ -r -ct      # .ttx files in _ttx_top/, originals in _archive/
-```
+`fontcatalyst ttx -r fonts/` writes a TTX (XML) copy beside each font. Unlike the `ttx` program, it takes whole folders. `-ct` puts the `.ttx` files in `_ttx_top` and the originals in `_archive`.
 
-## OpenType features
+### OpenType features
 
-`fontcatalyst features` audits and repairs a font's GSUB and GPOS features. It was the separate Opentype_Tools package (`otl` still works as the old name).
+`fontcatalyst features` checks and repairs a font's GSUB and GPOS features (it used to be the separate Opentype_Tools package; `otl` still works).
 
 ```bash
-fontcatalyst features scan fonts/ -r                       # which features exist, what the glyphs could use
-fontcatalyst features connect fonts/ -r --dry-run          # build the FEA that would reconnect them
-fontcatalyst features connect fonts/ -r --apply --backup -y
-fontcatalyst features pipeline fonts/ -r --backup -y       # scan, wrap, connect, aalt, verify, sort
+fontcatalyst features scan -r fonts/                          # what's there and what's missing
+fontcatalyst features pipeline -r --backup -y fonts/          # scan, repair and check in one go
 ```
 
 | Command | What it does |
-|---------|--------------|
-| `scan` | Audit installed features, wrap needs, gaps and graded recommendations (`--write-report` adds a family summary) |
-| `wrap` | Add OTL scaffolding and enrichment (TrueType and OpenType/CFF) |
-| `connect` | Build reconnect FEA; `--apply` merges it into the fonts |
-| `aalt` | Build an `aalt` feature from the installed GSUB features |
-| `verify` | Read-only health check after the others |
-| `sort` | Sort GSUB, GPOS and GDEF Coverage tables (the same fix as `--repair`) |
-| `pipeline` | All of them in order; `--no-wrap`, `--no-connect`, `--no-aalt`, `--no-verify`, `--no-sort` skip a step |
+|---|---|
+| `scan` | Lists installed features, gaps and recommendations |
+| `wrap` | Adds the OpenType structure a font needs |
+| `connect` | Reconnects features the glyphs could use; `--apply` writes them |
+| `aalt` | Builds an `aalt` feature from the others |
+| `verify` | A read-only health check |
+| `sort` | Puts GSUB, GPOS and GDEF coverage tables in order |
+| `pipeline` | All of the above, in order |
 
-Every command takes `-r`, `--dry-run`, `-y`, `--backup` and `--output-dir`. Reports go under `otl_reports/`.
+Every features command takes `-r`, `--dry-run`, `-y`, `--backup` and `--output-dir`.
 
-## Related
+The [docs site](https://andrewsipe.github.io/FontCatalyst/) covers every option. `fontcatalyst --help` lists them too.
 
-- [FontFixer](https://github.com/andrewsipe/FontFixer) — OS/2, style, glyph, kern tidy-up  
-- [Ebrium](https://github.com/andrewsipe/ebrium) — vertical metrics  
-- [Changelog](CHANGELOG.md)
+## Development
+
+From a clone: `uv tool install --editable '.[otf]'`. Changes are listed in the [changelog](CHANGELOG.md).

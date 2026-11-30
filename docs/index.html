@@ -16,9 +16,9 @@
       <a class="brand" href="index.html">Font Catalyst <span>docs</span></a>
       <nav class="nav" aria-label="Primary">
         <a href="index.html" aria-current="page">Home</a>
-        <a href="flags.html">Flags</a>
-        <a href="safety.html">Safety</a>
-        <a href="convert.html">Convert</a>
+        <a href="flags.html">Options</a>
+        <a href="safety.html">Working safely</a>
+        <a href="convert.html">Converting</a>
         <a href="ttx.html">TTX</a>
       </nav>
       <a class="github-link" href="https://github.com/andrewsipe/FontCatalyst">GitHub</a>
@@ -26,43 +26,43 @@
   </header>
 
   <main>
-    <p class="meta">Documentation · v1.3.6</p>
-    <h1>Decompress, then look</h1>
+    <p class="meta">Documentation · v1.8.0</p>
+    <h1>Web fonts back into installable fonts</h1>
     <p class="lede">
-      <code>fontcatalyst</code> unwraps a WOFF or WOFF2 to the TTF or OTF stored inside it, then reports whether that file needs a repair this tool can do.
+      Fonts saved from websites usually come as WOFF or WOFF2: a normal font packed for faster downloads, which your computer
+      can't install. <code>fontcatalyst</code> unpacks them to the TTF or OTF that was inside, without rebuilding anything,
+      then gives each font a quick health check.
     </p>
 
-    <div class="callout warn">
-      <strong>On this command, TTX is a repair.</strong> It runs only with <code>--repair</code>, and only when a table will not decompile. To dump a folder of fonts to XML, use <a href="ttx.html"><code>fontcatalyst ttx</code></a>.
-    </div>
-
     <pre><code>uv tool install "fontcatalyst[otf] @ git+https://github.com/andrewsipe/FontCatalyst.git"
-fontcatalyst fonts/ -r -ct</code></pre>
+fontcatalyst -r -ct fonts/   # unpack, check, and sort the results into folders</code></pre>
+
+    <div class="callout">
+      <strong>Your originals stay.</strong> Unpacking writes new files. With <code>-ct</code>, the web fonts move to <code>_archive</code>
+      and anything that fails the check goes to <code>_quarantine</code>. A repair only runs when you ask for it with <code>--repair</code>.
+    </div>
 
     <div class="card-grid">
       <a class="card" href="flags.html">
-        <h2>Flag reference</h2>
-        <p>Recursive, <code>-c</code> / <code>-ct</code>, <code>--repair</code>, and recipes.</p>
+        <h2>Options</h2>
+        <p>Subfolders, sorting into folders, repairs, and recipes.</p>
       </a>
       <a class="card" href="safety.html">
-        <h2>Safety &amp; review</h2>
-        <p>Archive, quarantine, required tables, and what <code>--repair</code> will touch.</p>
+        <h2>Working safely</h2>
+        <p>The archive and quarantine folders, and exactly what a repair touches.</p>
       </a>
       <a class="card" href="convert.html">
-        <h2>Convert</h2>
-        <p>One target per run. WOFF and WOFF2 wrap the font. TTF to OTF refits outlines; the <code>[otf]</code> install also removes overlaps and subroutinizes.</p>
+        <h2>Converting</h2>
+        <p>Pack fonts as WOFF2 or WOFF, or turn TrueType outlines into OTF.</p>
       </a>
       <a class="card" href="ttx.html">
         <h2>TTX</h2>
-        <p>Dump a directory tree to <code>.ttx</code>. The <code>ttx</code> program itself takes one file.</p>
-      </a>
-      <a class="card" href="https://github.com/andrewsipe/FontCatalyst">
-        <h2>Repository</h2>
-        <p>README stays the front door; this site holds the detail.</p>
+        <p>Save a whole folder of fonts as readable XML.</p>
       </a>
     </div>
 
-    <p>Live flag wording: <code>fontcatalyst --help</code>.</p>
+    <h2>Part of a set of font tools</h2>
+    <p>FontCatalyst is one of a few small tools for collecting and cleaning up fonts. The others turn web fonts back into installable ones, tidy filenames, rename and de-duplicate files, fix the names inside fonts, fix italic and bold settings, and even out line spacing. The <a href="https://andrewsipe.github.io/FontCore/run-order.html">run order</a> page lists them all and says which to run when.</p>
   </main>
 
   <footer class="site-footer">

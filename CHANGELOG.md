@@ -15,7 +15,7 @@
 - `connect` wrote only one of two variants of the same glyph into a feature (eight.onum and eight.osf both go to `onum`) and counted both as merged, so `verify` then reported the other as unwired. A base now gets one variant per feature: the suffix listed first for that feature wins, and the merge keeps the first rule instead of the last.
 - `connect` gave a different plan on identical runs: glyphs were visited in set order, which changes with Python's hash seed. They are now read in the font's own order, so the same font always gives the same plan.
 - `liga` no longer picks up stylistic variants of a ligature (`fl.ss07`, `fi.ss07.ss05`). Before, `connect` could write `sub f l by fl.ss07;` into liga. Only `fi` or `fi.liga`-style names count, and the plain name wins when both exist.
-- `connect` failed with "can only concatenate list (not tuple) to list" on fonts with ligatures (UniversalSansDisplay Custom Variable Italic); fixed in the existing-ligature reader and in wrap.
+- `connect` failed with "can only concatenate list (not tuple) to list" on fonts with ligatures (a custom-axis variable italic); fixed in the existing-ligature reader and in wrap.
 - `features pipeline`, `scan` and `verify` showed nothing while they read the fonts, which on a few thousand fonts looked like a hang. They now show a progress bar with the count and the current font, and the pipeline prints "Step N of M" before each step.
 
 ### Changed
