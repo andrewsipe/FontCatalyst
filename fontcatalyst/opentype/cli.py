@@ -32,8 +32,8 @@ from fontcatalyst.opentype.flow_context import FlowContext
 DOCS_HINT = "https://andrewsipe.github.io/FontCatalyst/"
 
 EXIT_CODES = {
-    "0": "finished (individual files may still be reported as warnings or errors)",
-    "1": "no fonts found, or the run was cancelled",
+    "0": "finished with no errors",
+    "1": "no fonts found, a font could not be processed, verify found errors, or you canceled the pipeline",
 }
 
 # command -> (panel text, panel rows, examples, notes)
@@ -59,7 +59,7 @@ HELP = {
         (("Preview", "default (writes the .fea only)"), ("Write into fonts", "--apply"), ("Keep the originals", "--backup")),
         [("fontcatalyst features connect fonts/ -r --dry-run", "see the plan"),
          ("fontcatalyst features connect fonts/ -r --apply --backup -y", "apply it, backing up first")],
-        ["--replace swaps out GSUB and GPOS before applying. Use it only when the existing tables are wrong.",
+        ["Apply only adds rules. Features already in the font stay as they are.",
          "--include-low adds low-tier features such as salt. --include-manual adds contextual ones to the .fea, but apply still skips them."],
     ),
     "sort": (
@@ -87,7 +87,7 @@ HELP = {
         "Runs wrap, connect, aalt, sort and verify on each font in turn, editing fonts in place. Each font is read once, checked, and saved once before the next one starts.",
         (("Preview", "--dry-run"), ("Keep the originals", "--backup"), ("Leave a step out", "--no-wrap, --no-connect, --no-aalt, --no-verify, --no-sort")),
         [("fontcatalyst features pipeline fonts/ -r --backup -y", "the whole workflow")],
-        ["--include-low and --include-manual go to the connect step.","A font is not saved if the changes would add verify errors. With --dry-run every step runs in memory and nothing is written but the .fea plans."],
+        ["--include-low and --include-manual go to the connect step.","A font is not saved if the changes would add verify errors or lose a feature. With --dry-run every step runs in memory and nothing is written but the .fea plans."],
     ),
 }
 
@@ -122,7 +122,7 @@ def _add_globals(parser: argparse.ArgumentParser, command: str) -> None:
     g_run.add_argument("-y", "--yes", action="store_true", help="skip confirmation prompts")
     g_run.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     if command not in ("scan", "verify"):
-        g_out.add_argument("--backup", action="store_true", help="copy fonts to backups/ before changing them")
+        g_out.add_argument("--backup", action="store_true", help="copy fonts to backups/ before changing them (later runs leave that folder alone)")
     g_out.add_argument(
         "--report-dir", "--output-dir", dest="output_dir", type=Path, metavar="DIR",
         help="put the otl_reports folders under DIR instead of beside the fonts",
@@ -167,18 +167,13 @@ examples:
         help="Also write family_summary.json + family_matrix.txt per directory",
     )
 
-    wrap_p = _sub(sub, "wrap", "Add OTL scaffolding and enrichment (TrueType and OpenType/CFF)")
+    _sub(sub, "wrap", "Add OTL scaffolding and enrichment (TrueType and OpenType/CFF)")
 
     connect_p = _sub(sub, "connect", "Build reconnect FEA; optionally apply")
     connect_p._cmd.add_argument(
         "--apply",
         action="store_true",
         help="Apply generated connect FEA after review",
-    )
-    connect_p._cmd.add_argument(
-        "--replace",
-        action="store_true",
-        help="Replace GSUB/GPOS before applying connect FEA",
     )
     connect_p._cmd.add_argument(
         "--include-low",
@@ -191,7 +186,7 @@ examples:
         help="Include MANUAL tier features (contextual) in FEA — merge apply still skips them",
     )
 
-    sort_p = _sub(sub, "sort", "Sort GSUB/GPOS/GDEF Coverage tables")
+    _sub(sub, "sort", "Sort GSUB/GPOS/GDEF Coverage tables")
 
     aalt_p = _sub(sub, "aalt", "Build aalt feature referencing installed GSUB features")
     aalt_p._cmd.add_argument(
@@ -256,7 +251,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if command == "wrap":
         return cmd_wrap(ctx)
     if command == "connect":
-        return cmd_connect(ctx, apply=args.apply, replace=args.replace)
+        return cmd_connect(ctx, apply=args.apply)
     if command == "sort":
         return cmd_sort(ctx)
     if command == "aalt":

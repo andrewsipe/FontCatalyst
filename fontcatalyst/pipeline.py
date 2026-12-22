@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import filecmp
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -12,13 +12,13 @@ import FontCore.core_console_styles as cs
 
 from fontcatalyst import provenance
 from fontcatalyst.convert import ConvertError, NothingToDo, ttf_to_otf, wrap
-from fontcatalyst.folders import Slots, display_dest, ensure_dir, next_free, park
-from fontcatalyst.repair import apply_structure, dump_ttx, rebuild_with_ttx
+from fontcatalyst.folders import Slots, display_dest, ensure_dir, next_free, park, write_once
+from fontcatalyst.opentype.coverage import open_font_noting_unsorted
+from fontcatalyst.repair import apply_structure, dump_ttx
 from fontcatalyst.review import checksums_fail, review_font
 from fontcatalyst.sfnt import (
     WEB_EXTENSIONS,
     decompress,
-    is_cff,
     load_font,
     sfnt_suffix,
 )
@@ -42,7 +42,7 @@ def ingest_file(path: Path, slots: Slots, repair: bool) -> Outcome:
         checksum_note = f"Stored checksums do not match ({checksum})."
 
     try:
-        font = load_font(path)
+        font, was_unsorted = open_font_noting_unsorted(path, recalcTimestamp=False)
     except Exception as exc:
         quarantined = park(path, slots.quarantine)
         where = display_dest(quarantined, path) if quarantined else None
@@ -56,50 +56,45 @@ def ingest_file(path: Path, slots: Slots, repair: bool) -> Outcome:
 
     web = path.suffix.lower() in WEB_EXTENSIONS
     try:
-        if web:
-            decompress(font)
-        result = review_font(font, None if web else checksum_note)
+        result = review_font(font, None if web else checksum_note, was_unsorted=was_unsorted)
         if web and checksum_note:
             result.lines.append(
                 checksum_note + " Writing the SFNT recalculates them."
             )
             if result.level == "good":
                 result.level = "questionable"
-
-        wrote_new = False
-        if repair and result.repair == "structure":
-            apply_structure(font)
-            result.lines.append("Sorted coverage tables and PairPos records.")
-            wrote_new = True
-        elif repair and result.repair == "ttx":
-            font = rebuild_with_ttx(font)
-            result.lines.append("Rebuilt the font through TTX.")
-            wrote_new = True
+        repaired = repair and result.repair is not None
 
         archived = None
         written = None
-        if web or wrote_new:
-            ensure_dir(slots.output)
-            dest = next_free(slots.output / f"{path.stem}{sfnt_suffix(font)}")
-            decompress(font)
-            font.save(dest)
-            provenance.record(dest)
-            written = display_dest(dest, path)
+        already_there = None
+        if web or repaired:
+            # The review has read every table, and saving rebuilds a table that was read. A fresh copy keeps the
+            # original bytes of every table the repair does not touch.
+            with load_font(path) as fresh:
+                if repaired:
+                    apply_structure(fresh)
+                    result.lines.append("Sorted coverage tables and PairPos records.")
+                decompress(fresh)
+                dest, is_new = write_once(fresh, slots.output / f"{path.stem}{sfnt_suffix(fresh)}", path)
+            if is_new:
+                written = display_dest(dest, path)
+            else:
+                already_there = display_dest(dest, path)
             archived_path = park(path, slots.archive)
             if archived_path is not None:
                 archived = display_dest(archived_path, path)
         elif slots.archive is not None and result.passed:
             park(path, slots.output)
 
-        status = "pass" if result.passed else "fail"
-        extra = ""
-        if result.repair and not (repair and wrote_new):
-            status = "fail"
-            extra = f" Recommend --repair ({result.repair})."
-        elif result.repair and wrote_new:
-            status = "pass"
-        detail = (" ".join(result.lines) + extra).strip()
-        return Outcome(status, path.name, result.level, detail, archived, written)
+        status = "pass" if result.passed or repaired else "fail"
+        if result.repair and not repaired:
+            result.lines.append(f"Recommend --repair ({result.repair}).")
+        if already_there:
+            result.lines.append(f"The result is already there: {already_there}.")
+            if status == "pass" and archived is None:
+                status = "skip"
+        return Outcome(status, path.name, result.level, " ".join(result.lines), archived, written)
     except Exception as exc:
         quarantined = park(path, slots.quarantine)
         where = display_dest(quarantined, path) if quarantined else None
@@ -108,14 +103,6 @@ def ingest_file(path: Path, slots: Slots, repair: bool) -> Outcome:
         )
     finally:
         font.close()
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def ttx_file(path: Path, slots: Slots) -> Outcome:
@@ -131,7 +118,7 @@ def ttx_file(path: Path, slots: Slots) -> Outcome:
             with tempfile.TemporaryDirectory(prefix="fontcatalyst_ttx_") as tmp:
                 fresh = Path(tmp) / canonical.name
                 dump_ttx(path, fresh)
-                if _sha256(fresh) == _sha256(canonical):
+                if filecmp.cmp(fresh, canonical, shallow=False):
                     return Outcome(
                         "pass",
                         path.name,
@@ -147,6 +134,8 @@ def ttx_file(path: Path, slots: Slots) -> Outcome:
                 if dest.exists():
                     dest.unlink()
                 raise
+        if dest.parent != path.parent:
+            provenance.record(dest)
         written = display_dest(dest, path)
         archived_path = park(path, slots.archive)
         archived = display_dest(archived_path, path) if archived_path else None
@@ -168,13 +157,6 @@ def ttx_file(path: Path, slots: Slots) -> Outcome:
 
 def convert_file(path: Path, slots: Slots, target: str) -> Outcome:
     """Wrap to woff/woff2, or convert TTF outlines to CFF (.otf)."""
-    if target == "ttf":
-        return Outcome(
-            "error",
-            path.name,
-            "error",
-            "OTF to TTF approximates cubics and drops CFF hints. It is not offered.",
-        )
     try:
         font = load_font(path)
     except Exception as exc:
@@ -188,18 +170,13 @@ def convert_file(path: Path, slots: Slots, target: str) -> Outcome:
         if target in {"woff", "woff2"}:
             notes = wrap(font, target)
             suffix = f".{target}"
-        elif target == "otf":
-            if is_cff(font):
-                raise NothingToDo("Already OTF. No conversion necessary.")
+        else:
             notes = ttf_to_otf(font)
             suffix = ".otf"
-        else:
-            raise ConvertError(f"Unknown target {target!r}.")
 
-        ensure_dir(slots.output)
-        dest = next_free(slots.output / f"{path.stem}{suffix}")
-        font.save(dest)
-        provenance.record(dest)
+        dest, is_new = write_once(font, slots.output / f"{path.stem}{suffix}", path)
+        if not is_new and slots.archive is None:
+            raise NothingToDo(f"The result is already there: {display_dest(dest, path)}.")
         written = display_dest(dest, path)
         archived_path = park(path, slots.archive)
         archived = display_dest(archived_path, path) if archived_path else None

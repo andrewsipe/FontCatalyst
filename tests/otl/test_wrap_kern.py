@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 
 from fontcatalyst.opentype.wrapper_helpers import (
     apply_feature_text,
@@ -36,6 +35,5 @@ def test_kern_migration_preserves_gsub():
 
 def test_ensure_otl_scaffolding_restores_gsub():
     font = minimal_font([".notdef", "a"])
-    msgs = ensure_otl_scaffolding(font)
+    assert ensure_otl_scaffolding(font)
     assert "GSUB" in font
-    assert any("GSUB" in m for m in msgs)

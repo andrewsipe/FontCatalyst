@@ -5,7 +5,11 @@ from __future__ import annotations
 import os
 from collections import Counter
 from dataclasses import dataclass
+from io import BytesIO
+from itertools import count
 from pathlib import Path
+
+from fontTools.ttLib import TTFont
 
 from fontcatalyst import provenance
 
@@ -23,16 +27,37 @@ class Slots:
     quarantine: Path | None
 
 
+def _numbered(path: Path):
+    """name.ttf, name#1.ttf, name#2.ttf, ..."""
+    yield path
+    for n in count(1):
+        yield path.with_name(f"{path.stem}#{n}{path.suffix}")
+
+
 def next_free(path: Path) -> Path:
-    if not path.exists():
-        return path
-    stem, suffix, folder = path.stem, path.suffix, path.parent
-    n = 1
-    while True:
-        candidate = folder / f"{stem}#{n}{suffix}"
-        if not candidate.exists():
-            return candidate
-        n += 1
+    return next(p for p in _numbered(path) if not p.exists())
+
+
+def write_once(font: TTFont, wanted: Path, source: Path) -> tuple[Path, bool]:
+    """Save `font` as `wanted`, or name#N when another font has that name. Returns (path, True when it was written).
+
+    A file that already holds these exact bytes is left alone, so running the same command again adds nothing.
+    """
+    buffer = BytesIO()
+    font.save(buffer)
+    data = buffer.getvalue()
+    ensure_dir(wanted.parent)
+    for dest in _numbered(wanted):
+        if not dest.exists():
+            break
+        if dest.stat().st_size == len(data) and dest.read_bytes() == data:
+            return dest, False
+    tmp = dest.with_name(dest.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(dest)
+    if dest.parent != source.parent:  # a result beside its source is an ordinary font there, not a sorted-away one
+        provenance.record(dest)
+    return dest, True
 
 
 def common_parent(paths: list[Path]) -> Path:
@@ -109,18 +134,14 @@ def ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
-def remove_if_empty(path: Path | None, *, ignore_hidden_files: bool = False) -> None:
-    """Drop a directory that has no files. Leaves a folder that contains anything.
-
-    With `ignore_hidden_files`, a folder holding only dot files (.DS_Store) counts as empty.
-    """
+def remove_if_empty(path: Path | None) -> None:
+    """Drop a directory that holds nothing but this tool's own list and Finder's .DS_Store."""
     if path is None or not path.is_dir():
         return
-    if ignore_hidden_files:
-        leftovers = [p for p in path.iterdir()]
-        if all(p.is_file() and p.name.startswith(".") for p in leftovers):
-            for p in leftovers:
-                p.unlink()
+    leftovers = list(path.iterdir())
+    if all(p.name in {provenance.MANIFEST, ".DS_Store"} for p in leftovers):
+        for p in leftovers:
+            p.unlink()
     try:
         next(path.iterdir())
     except StopIteration:
@@ -138,8 +159,9 @@ def collect_earlier_runs(
     """Gather what earlier -c runs left under `roots` into the -ct folders, without converting anything again.
 
     Files in a results folder (_converted, or _ttx for TTX runs) go to `results_dest`, files in `_archive` to
-    `archive_dest`, files in `_quarantine` to `quarantine_dest`. The emptied folders are removed. The -ct
-    folders themselves are never read from. Returns how many files went to each destination folder.
+    `archive_dest`, files in `_quarantine` to `quarantine_dest`. Only files this tool put there are moved: other
+    tools and people use these folder names too. The emptied folders are removed. The -ct folders themselves are
+    never read from. Returns how many files went to each destination folder.
     """
     dests = {name: results_dest for name in results_names}
     dests["_archive"] = archive_dest
@@ -163,8 +185,8 @@ def collect_earlier_runs(
     for folder in found:
         dest = dests[folder.name]
         for item in sorted(folder.iterdir()):
-            if item.is_file() and not item.name.startswith("."):
+            if item.is_file() and provenance.is_ours(item):
                 park(item, dest)
                 moved[dest.name] += 1
-        remove_if_empty(folder, ignore_hidden_files=True)
+        remove_if_empty(folder)
     return moved

@@ -1,5 +1,38 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed: features that could be lost
+- `features wrap` and `features pipeline` could erase features a font already had. Adding ligatures replaced the whole GSUB table, copying old kerning replaced the whole GPOS table, and adding caret positions replaced the glyph classes. Wrap now only adds. Old kerning is copied only when GPOS is empty.
+- A font is never saved if it would lose a feature in any script or language, or its glyph classes. The line says what would be lost and the file stays as it was. This covers `wrap`, `connect`, `aalt`, `sort` and `pipeline`.
+- `connect` and `aalt` reach every listing of a feature. Many fonts list one several times, once per script or language, and only the first listing was updated.
+- Rules stored in extension lookups count as installed, so they are not added again.
+- `connect` and `pipeline` no longer save a font when nothing was added.
+- Fonts in a `backups` folder are left out unless you name that folder. A second `--backup` run used to change the backups and back them up again.
+- A TTF and an OTF with the same name get their own plan files. `connect --apply` uses only the plans written in that run.
+- `scan` and `verify` carry on past a font they cannot read, and end with exit status 1.
+
+### Fixed: unpacking, checks and folders
+- Unpacking keeps every table byte for byte. Before, layout tables were rebuilt on the way.
+- A web font with one damaged table is still unpacked, and the check names the table.
+- The checksum check compares every table. Before, it never looked at any.
+- Out-of-order coverage tables that fontTools quietly repairs while reading are found by the check, `features sort` and `features pipeline`.
+- `-ct` gathers only files FontCatalyst put in `_archive` and `_quarantine`. Files from other tools, and your own, stay where they are.
+- Running the same command again no longer adds `#1` and `#2` copies of a result that is already there.
+- `convert -r` sees the fonts an earlier unpack left beside their sources.
+- `ttx` works when no `ttx` command is installed.
+- A path that does not exist gets a warning line.
+
+### Changed
+- `-o` together with `-c` or `-ct` is refused. Before, `-o` was ignored and the sources were moved.
+- The help gives the real exit status: 1 when a font is bad or could not be processed.
+- Examples put the folder before `-ct`, because `-ct` can take a folder name of its own.
+
+### Removed
+- `connect --replace`, which removed kerning and every other feature before applying.
+- The TTX rebuild in `--repair`. It rarely fixed a font. A damaged table is now reported only.
+- Code nothing used, including four whole modules.
+
 ## [1.8.0] - 2026-11-27
 
 ### Added

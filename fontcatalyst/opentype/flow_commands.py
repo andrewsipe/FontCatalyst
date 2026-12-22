@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Tuple
 
 import FontCore.core_console_styles as cs
 from fontTools.ttLib import TTFont
@@ -15,7 +15,7 @@ from .connect import (
     emit_connect_preview,
     render_connect_fea,
 )
-from .coverage import sort_coverage_tables_in_font, watch_unsorted_coverage
+from .coverage import open_font_noting_unsorted, sort_coverage_tables_in_font
 from .family_rollup import write_family_artifacts
 from .scan_render import render_family_scan
 from .flow_context import FlowContext
@@ -31,7 +31,8 @@ from .models import BatchSummary, ConnectOptions, FontFeatureAudit
 from .feature_apply import apply_features_to_font, detect_feature_conflicts
 from .utils import atomic_ttfont_save, backup_font, collect_font_files_flow
 from .validation import FontValidator
-from .wrapper import WrapperExecutor, WrapperStrategyEngine
+from .wrap_assess import assess_wrap_status
+from .wrapper import create_plan, execute_plan
 
 
 def _progress(label: str, fonts):
@@ -52,12 +53,18 @@ def _progress(label: str, fonts):
             bar.advance(task)
 
 
-def _load_audits(ctx: FlowContext) -> List[FontFeatureAudit]:
-    audits: List[FontFeatureAudit] = []
-    for font_path in _progress("Reading", ctx.resolved_fonts()):
-        with TTFont(font_path, lazy=False) as font:
-            audits.append(analyze_font(font, font_path))
-    return audits
+def _read_each(ctx: FlowContext, label: str, read) -> Tuple[List, int]:
+    """``read(font, path)`` for every font. One that cannot be read is reported and counted, and the rest carry on."""
+    results: List = []
+    errors = 0
+    for font_path in _progress(label, ctx.resolved_fonts()):
+        try:
+            with TTFont(font_path, lazy=False) as font:
+                results.append(read(font, font_path))
+        except Exception as e:
+            cs.StatusIndicator("error").add_message(f"{font_path.name}: {e}").emit()
+            errors += 1
+    return results, errors
 
 
 def _emit_family_rollups(ctx: FlowContext, audits: List[FontFeatureAudit]) -> None:
@@ -88,7 +95,7 @@ def cmd_scan(ctx: FlowContext, *, write_report: bool = False) -> int:
     With ``write_report=True``, also writes one family_summary.json and
     family_matrix.txt per font directory under otl_reports/ (no per-font files).
     """
-    audits = _load_audits(ctx)
+    audits, errors = _read_each(ctx, "Reading", analyze_font)
     _print_family_tables(ctx, audits)
 
     wrap_needed = [
@@ -139,7 +146,9 @@ def cmd_scan(ctx: FlowContext, *, write_report: bool = False) -> int:
     cs.StatusIndicator("success").add_message(
         f"Scanned {len(audits)} font(s)"
     ).emit()
-    return 0
+    if errors:
+        cs.StatusIndicator("error").add_message(f"{errors} font(s) could not be read").emit()
+    return 1 if errors else 0
 
 
 def cmd_wrap(ctx: FlowContext) -> int:
@@ -148,8 +157,6 @@ def cmd_wrap(ctx: FlowContext) -> int:
         cs.StatusIndicator("parsing").add_message(f"Processing: {font_path.name}").emit()
         try:
             with TTFont(font_path, lazy=False) as font:
-                from .wrap_assess import assess_wrap_status
-
                 wrap = assess_wrap_status(font)
                 if wrap.flagged_unsupported:
                     summary.wrap_flagged.append(str(font_path))
@@ -180,17 +187,11 @@ def cmd_wrap(ctx: FlowContext) -> int:
                     if wrap.wrap_plan_summary:
                         for line in wrap.wrap_plan_summary.split("\n"):
                             cs.StatusIndicator("info").add_message(f"  {line}").emit()
-                    summary.fonts_processed += 1
                     cs.emit("")
                     continue
 
-                validator = FontValidator(font)
-                engine = WrapperStrategyEngine(font, validator)
-                plan, plan_result = engine.create_plan(
-                    {"enrich": True, "skip_validation": False, "overwrite_cmap": False}
-                )
-
-                if not plan_result.success or not plan.has_work():
+                plan = create_plan(font, FontValidator(font))
+                if not plan.has_work():
                     cs.StatusIndicator("unchanged").add_message(
                         "No wrap operations needed"
                     ).emit()
@@ -209,10 +210,11 @@ def cmd_wrap(ctx: FlowContext) -> int:
                         cs.emit("")
                         continue
 
-                executor = WrapperExecutor(font, plan)
-                exec_result, has_changes = executor.execute()
+                changed, problems = execute_plan(font, plan)
+                for problem in problems:
+                    cs.StatusIndicator("warning").add_message(problem).emit()
 
-                if exec_result.success and has_changes:
+                if changed:
                     if ctx.backup:
                         backup_font(font_path)
                     sort_coverage_tables_in_font(font, verbose=ctx.verbose)
@@ -221,8 +223,6 @@ def cmd_wrap(ctx: FlowContext) -> int:
                     summary.fonts_updated += 1
                 else:
                     summary.fonts_skipped += 1
-
-                summary.fonts_processed += 1
         except Exception as e:
             cs.StatusIndicator("error").add_message(f"{font_path.name}: {e}").emit()
             summary.fonts_errors += 1
@@ -243,9 +243,9 @@ def _connect_options(ctx: FlowContext) -> ConnectOptions:
     )
 
 
-def cmd_connect(ctx: FlowContext, *, apply: bool = False, replace: bool = False) -> int:
+def cmd_connect(ctx: FlowContext, *, apply: bool = False) -> int:
     options = _connect_options(ctx)
-    plans_with_work = 0
+    planned: List = []  # (font, its plan file), only what this run planned
     blocked = 0
     applied = 0
     errors = 0
@@ -267,13 +267,13 @@ def cmd_connect(ctx: FlowContext, *, apply: bool = False, replace: bool = False)
                     cs.emit("")
                     continue
 
-                plans_with_work += 1
                 fea_content = render_connect_fea(audit, plan, font)
                 out_path = connect_fea_path(
                     font_path, scan_root=ctx.scan_root, output_dir=ctx.output_dir
                 )
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 out_path.write_text(fea_content, encoding="utf-8")
+                planned.append((font_path, out_path))
                 cs.StatusIndicator("success").add_message(
                     f"Wrote {out_path.name}"
                 ).emit()
@@ -297,55 +297,42 @@ def cmd_connect(ctx: FlowContext, *, apply: bool = False, replace: bool = False)
 
         cs.emit("")
 
-    if apply and plans_with_work > 0 and not ctx.dry_run:
-        if not confirm_connect_apply(plans_with_work, auto_yes=ctx.yes):
+    if apply and planned and not ctx.dry_run:
+        if not confirm_connect_apply(len(planned), auto_yes=ctx.yes):
             cs.StatusIndicator("skipped").add_message("Apply cancelled").emit()
             return 0
 
-        for font_path in ctx.resolved_fonts():
-            fea_path = connect_fea_path(
-                font_path, scan_root=ctx.scan_root, output_dir=ctx.output_dir
-            )
-            if not fea_path.exists():
-                continue
+        for font_path, fea_path in planned:
             try:
                 with TTFont(font_path, lazy=False) as font:
                     fea_content = fea_path.read_text(encoding="utf-8")
-                    if not replace:
-                        for msg in detect_feature_conflicts(font, fea_content):
-                            cs.StatusIndicator("warning").add_message(msg).emit()
+                    for msg in detect_feature_conflicts(font, fea_content):
+                        cs.StatusIndicator("warning").add_message(msg).emit()
+                    added, messages = apply_features_to_font(font, fea_content)
+                    for msg in messages:
+                        kind = "warning" if "Skipped contextual" in msg else "info"
+                        cs.StatusIndicator(kind).add_message(msg).emit()
+                    if not added:
+                        cs.StatusIndicator("unchanged").add_message(
+                            f"{font_path.name}: nothing added. The font's own rules already cover these glyphs"
+                        ).emit()
+                        continue
                     if ctx.backup:
                         backup_font(font_path)
-                    ok, messages = apply_features_to_font(
-                        font,
-                        fea_content,
-                        replace_mode=replace,
-                        merge_mode=not replace,
-                    )
-                    if ok:
-                        for msg in messages:
-                            if "Skipped contextual" in msg:
-                                cs.StatusIndicator("warning").add_message(msg).emit()
-                            elif msg.startswith("Merged"):
-                                cs.StatusIndicator("info").add_message(msg).emit()
-                        sort_coverage_tables_in_font(font, verbose=ctx.verbose)
-                        atomic_ttfont_save(font, font_path)
-                        cs.StatusIndicator("saved").add_message(
-                            f"Applied: {font_path.name}"
-                        ).emit()
-                        applied += 1
-                    else:
-                        for msg in messages:
-                            cs.StatusIndicator("error").add_message(msg).emit()
-                        errors += 1
+                    sort_coverage_tables_in_font(font, verbose=ctx.verbose)
+                    atomic_ttfont_save(font, font_path)
+                    cs.StatusIndicator("saved").add_message(
+                        f"Applied: {font_path.name}"
+                    ).emit()
+                    applied += 1
             except Exception as e:
                 cs.StatusIndicator("error").add_message(f"{font_path.name}: {e}").emit()
                 errors += 1
 
     cs.emit("")
-    if not apply and plans_with_work:
+    if not apply and planned:
         cs.StatusIndicator("info").add_message(
-            f"Plan only: {plans_with_work} font(s) have rules to add, and no font was changed. "
+            f"Plan only: {len(planned)} font(s) have rules to add, and no font was changed. "
             "Run again with --apply to write them (add --backup to keep the originals)."
         ).emit()
     summary = cs.StatusIndicator("success").add_message("Connect complete")
@@ -361,13 +348,12 @@ def cmd_sort(ctx: FlowContext) -> int:
     for font_path in ctx.resolved_fonts():
         cs.StatusIndicator("parsing").add_message(f"Processing: {font_path.name}").emit()
         try:
-            with watch_unsorted_coverage() as watch:
-                font = TTFont(font_path, lazy=False)
+            font, was_unsorted = open_font_noting_unsorted(font_path)
             with font:
                 total, sorted_count = sort_coverage_tables_in_font(
                     font, verbose=ctx.verbose
                 )
-                if watch.fired and not sorted_count:
+                if was_unsorted and not sorted_count:
                     sorted_count = 1  # out of order in the file, repaired on load: saving writes it sorted
                 if ctx.dry_run:
                     if sorted_count:
@@ -500,15 +486,9 @@ def cmd_aalt(ctx: FlowContext, *, apply: bool = False) -> int:
 
 def cmd_verify(ctx: FlowContext, *, strict: bool = False) -> int:
     options = _connect_options(ctx)
-    reports: List = []
-
-    for font_path in _progress("Verifying", ctx.resolved_fonts()):
-        try:
-            with TTFont(font_path, lazy=False) as font:
-                reports.append(verify_font(font, font_path, options=options))
-        except Exception as e:
-            cs.StatusIndicator("error").add_message(f"{font_path.name}: {e}").emit()
-            return 1
+    reports, unread = _read_each(
+        ctx, "Verifying", lambda font, path: verify_font(font, path, options=options)
+    )
 
     by_parent = group_fonts_by_parent([r.path for r in reports])
     report_by_path = {r.path: r for r in reports}
@@ -529,6 +509,9 @@ def cmd_verify(ctx: FlowContext, *, strict: bool = False) -> int:
         cs.StatusIndicator("error").add_message(
             f"Verify {label}: {failed} of {len(reports)} font(s)"
         ).emit()
+    if unread:
+        cs.StatusIndicator("error").add_message(f"{unread} font(s) could not be read").emit()
+    if failed or unread:
         return 1
 
     cs.StatusIndicator("success").add_message(

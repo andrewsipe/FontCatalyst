@@ -30,8 +30,6 @@ def wrap(font: TTFont, flavor: str) -> list[str]:
 
     Returns the clarification lines to print. The SFNT tables are not rebuilt.
     """
-    if flavor not in {"woff", "woff2"}:
-        raise ConvertError(f"Unknown web flavor {flavor!r}.")
     source = font.flavor
     if source == flavor:
         raise NothingToDo(
@@ -67,7 +65,7 @@ def ttf_to_otf(font: TTFont) -> list[str]:
         "This is not a cubic master."
     ]
     if is_cff(font):
-        raise NothingToDo("Font is already CFF. Nothing to convert.")
+        raise NothingToDo("Already OTF. No conversion necessary.")
     if "glyf" not in font:
         raise ConvertError("Font has no TrueType glyf table to convert.")
     if is_variable(font):

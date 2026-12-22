@@ -17,16 +17,15 @@ from fontTools.ttLib import TTFont
 from .aalt_builder import apply_aalt_to_font, build_aalt_plan
 from .analyze import analyze_font
 from .connect import build_connect_plan, render_connect_fea
-from .coverage import sort_coverage_tables_in_font, watch_unsorted_coverage
+from .coverage import open_font_noting_unsorted, sort_coverage_tables_in_font
 from .feature_apply import apply_features_to_font, detect_feature_conflicts
 from .flow_context import FlowContext
 from .io_paths import aalt_fea_path, connect_fea_path
 from .models import ConnectOptions
-from .utils import atomic_ttfont_save, backup_font
+from .utils import atomic_ttfont_save, backup_font, check_nothing_lost
 from .validation import FontValidator
 from .verify import verify_font
-from .wrap_assess import assess_wrap_status
-from .wrapper import WrapperExecutor, WrapperStrategyEngine
+from .wrapper import create_plan, execute_plan
 
 
 @dataclass
@@ -91,8 +90,7 @@ def _process_font(ctx: FlowContext, font_path, steps: Steps, tally: Tally, optio
     dry = ctx.dry_run
     changes: List[str] = []
 
-    with watch_unsorted_coverage() as watch:
-        font = TTFont(font_path, lazy=False)
+    font, was_unsorted = open_font_noting_unsorted(font_path)
     try:
         before = verify_font(font, font_path, options=options)
         audit = before.audit
@@ -111,15 +109,14 @@ def _process_font(ctx: FlowContext, font_path, steps: Steps, tally: Tally, optio
                 _line("warning", f"wrap: not supported for this font ({wrap.reason})")
                 tally.blocked.append(font_path.name)
             elif wrap.needs_scaffolding:
-                engine = WrapperStrategyEngine(font, FontValidator(font))
-                plan, plan_result = engine.create_plan({"enrich": True, "skip_validation": False, "overwrite_cmap": False})
-                if plan_result.success and plan.has_work():
-                    ok, has_changes = WrapperExecutor(font, plan).execute()
-                    if ok.success and has_changes:
-                        changes.append("wrap")
-                        _line("success", "wrap: added OpenType scaffolding", dry=dry)
-                        font = _reload(font)
-                        audit = analyze_font(font, font_path)
+                changed, problems = execute_plan(font, create_plan(font, FontValidator(font)))
+                for problem in problems:
+                    _line("warning", f"wrap: {problem}")
+                if changed:
+                    changes.append("wrap")
+                    _line("success", "wrap: added OpenType scaffolding", dry=dry)
+                    font = _reload(font)
+                    audit = analyze_font(font, font_path)
             elif ctx.verbose:
                 _line("unchanged", "wrap: not needed")
 
@@ -137,20 +134,18 @@ def _process_font(ctx: FlowContext, font_path, steps: Steps, tally: Tally, optio
                 names = ", ".join(sorted({*plan.features, *plan.stylistic_sets}))
                 for msg in detect_feature_conflicts(font, fea):
                     _line("warning", f"connect: {msg}")
-                ok, messages = apply_features_to_font(font, fea, replace_mode=False, merge_mode=True)
-                if ok:
+                added, messages = apply_features_to_font(font, fea)
+                for msg in messages:
+                    if "Skipped contextual" in msg:
+                        _line("warning", f"connect: {msg}")
+                    elif ctx.verbose:
+                        _line("info", f"connect: {msg}")
+                if added:
                     changes.append("connect")
                     font = _reload(font)
-                    _line("success", f"connect: {plan.rule_count()} rule(s) for {names}", dry=dry)
-                    for msg in messages:
-                        if "Skipped contextual" in msg:
-                            _line("warning", f"connect: {msg}")
-                        elif ctx.verbose:
-                            _line("info", f"connect: {msg}")
+                    _line("success", f"connect: {added} rule(s) for {names}", dry=dry)
                 else:
-                    for msg in messages:
-                        _line("error", f"connect: {msg}")
-                    raise RuntimeError("connect could not be applied")
+                    _line("unchanged", f"connect: nothing added. The font's own rules already cover these glyphs in {names}")
             elif ctx.verbose:
                 _line("unchanged", "connect: nothing to reconnect")
 
@@ -182,7 +177,7 @@ def _process_font(ctx: FlowContext, font_path, steps: Steps, tally: Tally, optio
         # sort
         if steps.sort:
             total, sorted_count = sort_coverage_tables_in_font(font, verbose=False)
-            if watch.fired and not sorted_count:
+            if was_unsorted and not sorted_count:
                 sorted_count = 1  # out of order in the file, repaired on load: saving writes it sorted
             if sorted_count:
                 changes.append("sort")
@@ -191,7 +186,6 @@ def _process_font(ctx: FlowContext, font_path, steps: Steps, tally: Tally, optio
                 _line("unchanged", "sort: already in order")
 
         # verify the result before anything is written
-        failed_verify = False
         if steps.verify:
             after = verify_font(font, font_path, options=options)
             new_errors = len(after.errors) - len(before.errors)
@@ -203,7 +197,6 @@ def _process_font(ctx: FlowContext, font_path, steps: Steps, tally: Tally, optio
                 elif ctx.verbose:
                     _line("warning", f"verify: {finding.message}")
             if after.errors:
-                failed_verify = True
                 tally.verify_failed += 1
             if changes and new_errors > 0:
                 _line("error", "not saved: the changes introduced verify errors")
@@ -214,6 +207,7 @@ def _process_font(ctx: FlowContext, font_path, steps: Steps, tally: Tally, optio
             _line("unchanged", "no changes")
             tally.unchanged += 1
             return
+        check_nothing_lost(font, font_path)
         if dry:
             _line("preview", f"would save ({', '.join(changes)})", dry=True)
             tally.saved += 1

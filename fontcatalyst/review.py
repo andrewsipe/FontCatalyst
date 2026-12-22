@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from io import BytesIO
 
 from fontTools.ttLib import TTFont
 
@@ -13,7 +12,7 @@ from FontCore.core_coverage_sort import sort_coverage_tables_in_font
 @dataclass
 class Review:
     level: str  # good, questionable, bad
-    repair: str | None = None  # structure, ttx
+    repair: str | None = None  # structure
     lines: list[str] = field(default_factory=list)
 
     @property
@@ -27,8 +26,10 @@ _REQUIRED_TTF = ("cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp", "name",
 _REQUIRED_CFF = ("cmap", "head", "hhea", "hmtx", "maxp", "name", "post", "OS/2")
 
 
-def review_font(font: TTFont, checksum_note: str | None = None) -> Review:
-    """Classify a loaded SFNT.
+def review_font(font: TTFont, checksum_note: str | None = None, *, was_unsorted: bool = False) -> Review:
+    """Classify a loaded SFNT. The font is used up: every table is read and sorted in memory, so do not save it.
+
+    `was_unsorted`: the file holds an out-of-order Coverage that fontTools repaired while reading it.
 
     Good and questionable both mean: keep this file, do not rewrite it.
     Bad means either a repair this tool knows, or a required table is absent.
@@ -37,7 +38,7 @@ def review_font(font: TTFont, checksum_note: str | None = None) -> Review:
     lines: list[str] = []
     decompile_error = _first_decompile_error(font)
     if decompile_error:
-        return Review("bad", "ttx", [decompile_error])
+        return Review("bad", None, [decompile_error + ". No repair in this tool can rebuild it."])
 
     missing = _missing_required(font)
     if missing:
@@ -51,13 +52,9 @@ def review_font(font: TTFont, checksum_note: str | None = None) -> Review:
     if is_color := _color_note(font):
         lines.append(is_color)
 
-    structure = _structure_change_count(font)
-    if structure is None:
-        return Review(
-            "bad",
-            "ttx",
-            lines + ["Could not probe coverage tables; a TTX rebuild may recover the file."],
-        )
+    _total, structure = sort_coverage_tables_in_font(font)
+    if was_unsorted and not structure:
+        structure = 1
     if structure > 0:
         lines.append(
             f"Coverage or PairPos order can be corrected ({structure} change(s))."
@@ -107,30 +104,12 @@ def _color_note(font: TTFont) -> str | None:
     return "Color or bitmap tables present (" + ", ".join(present) + "); left unchanged."
 
 
-def _structure_change_count(font: TTFont) -> int | None:
-    try:
-        buf = BytesIO()
-        saved_flavor = font.flavor
-        font.flavor = None
-        font.save(buf)
-        font.flavor = saved_flavor
-        buf.seek(0)
-        probe = TTFont(buf, lazy=False)
-        try:
-            _total, changed = sort_coverage_tables_in_font(probe)
-            if getattr(font, "coverage_was_unsorted", False) and not changed:
-                changed = 1  # the file holds an out-of-order Coverage that fontTools repaired on load; saving writes it sorted
-            return changed
-        finally:
-            probe.close()
-    except Exception:
-        return None
-
-
 def checksums_fail(path) -> str | None:
     """Return a message when stored table checksums do not match, else None."""
     try:
-        TTFont(path, lazy=False, checkChecksums=2)
+        with TTFont(path, checkChecksums=2) as font:
+            for tag in font.reader.keys():
+                font.reader[tag]  # the sum is compared when a table's bytes are read
     except AssertionError as exc:
         return str(exc)
     except Exception:

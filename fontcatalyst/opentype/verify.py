@@ -43,10 +43,6 @@ class VerifyReport:
         return [f for f in self.findings if f.severity == VerifySeverity.WARNING]
 
     @property
-    def infos(self) -> List[VerifyFinding]:
-        return [f for f in self.findings if f.severity == VerifySeverity.INFO]
-
-    @property
     def passed(self) -> bool:
         return not self.errors
 

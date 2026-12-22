@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 
 class FeatureState(str, Enum):
@@ -62,6 +62,9 @@ class WrapStatus:
     def flagged_unsupported(self) -> bool:
         return self.needs_scaffolding and not self.can_wrap
 
+
+# Placeholder glyphs that never stand for a character.
+SPECIAL_GLYPHS = frozenset({".notdef", ".null", "nonmarkingreturn"})
 
 # Glyph counts below this often indicate trial/subset fonts with little to reconnect.
 LIMITED_GLYPH_SET_THRESHOLD = 120
@@ -132,7 +135,6 @@ class FontFeatureAudit:
     recommendations: List[FeatureRecommendation] = field(default_factory=list)
     otl_stripped_suspected: bool = False
     has_gsub_table: bool = False
-    active_fea: str = ""
     warnings: List[str] = field(default_factory=list)
     structure_notes: List[StructureNote] = field(default_factory=list)
 
@@ -184,17 +186,7 @@ class ConnectPlan:
 
 
 @dataclass
-class FontProcessResult:
-    path: Path
-    audit: Optional[FontFeatureAudit] = None
-    skipped: bool = False
-    error: Optional[str] = None
-    saved: bool = False
-
-
-@dataclass
 class BatchSummary:
-    fonts_processed: int = 0
     fonts_updated: int = 0
     fonts_skipped: int = 0
     fonts_errors: int = 0

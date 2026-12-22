@@ -26,18 +26,18 @@ To update later, run `uv tool upgrade fontcatalyst`. The `[otf]` part adds two h
 
 ## Try it
 
-Unpacking writes new files next to the web fonts and leaves the originals in place:
+Unpacking writes new files next to the web fonts and leaves the originals in place. Put the folder first, because `-ct` can take a folder name of its own:
 
 ```bash
-fontcatalyst -r fonts/          # unpack, then print a result for each font
-fontcatalyst -r -ct fonts/      # also sort: new fonts to _converted_top, originals to _archive
+fontcatalyst fonts/ -r          # unpack, then print a result for each font
+fontcatalyst fonts/ -r -ct      # also sort: new fonts to _converted_top, originals to _archive
 ```
 
 | Result | What it means |
 |---|---|
 | **good** | The font is fine and kept as is |
 | **questionable** | Kept, with a note (for example, color tables) |
-| **bad** | Kept; the line names the repair it needs, or the tables it's missing |
+| **bad** | Kept. The line names the repair it needs, the table that can't be read, or the tables it's missing |
 | **error** | Couldn't be opened; the line says why |
 
 Run FontCatalyst first, before the other tools, so they work on installable fonts.
@@ -70,7 +70,7 @@ fontcatalyst convert -2 otf Family.ttf     # TrueType outlines to CFF
 
 ### What the check looks at
 
-It opens the file, reads every table, checks that coverage and kerning tables are in order, checks the stored checksums, and makes sure the required tables are there. `--repair` runs only the fix the check named; a missing table is reported, never invented.
+It opens the file, reads every table, checks that coverage and kerning tables are in order, checks the stored checksums, and makes sure the required tables are there. `--repair` puts coverage and kerning tables in order. A damaged or missing table is reported, never rebuilt or invented.
 
 ### TTX
 
@@ -95,7 +95,7 @@ fontcatalyst features pipeline -r --backup -y fonts/          # scan, repair and
 | `sort` | Puts GSUB, GPOS and GDEF coverage tables in order |
 | `pipeline` | All of the above, in order |
 
-Every features command takes `-r`, `--dry-run`, `-y`, `--backup` and `--output-dir`.
+Every features command takes `-r`, `--dry-run`, `-y` and `--report-dir`. The ones that change fonts also take `--backup`, which copies the originals to a `backups` folder first. Later runs leave that folder alone. A font is never saved if it would lose a feature it already has.
 
 The [docs site](https://andrewsipe.github.io/FontCatalyst/) covers every option. `fontcatalyst --help` lists them too.
 

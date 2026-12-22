@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fontcatalyst.opentype.wrapper_helpers import _detect_mark_glyphs, _glyph_name_suggests_mark
+from fontcatalyst.opentype.wrapper_helpers import detect_mark_glyphs, _glyph_name_suggests_mark
 from otl.conftest import minimal_font
 
 
@@ -17,7 +17,7 @@ def test_glyph_name_suggests_mark_tokens():
 def test_trademark_not_classified_as_mark():
     font = minimal_font([".notdef", "trademark", "registered", "acutecomb"])
     font["cmap"] = font["cmap"]  # keep default cmap from minimal_font
-    marks = _detect_mark_glyphs(font)
+    marks = detect_mark_glyphs(font)
     assert "acutecomb" in marks
     assert "trademark" not in marks
     assert "registered" not in marks

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Literal, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from .policy_data import feature_label
 
@@ -151,17 +151,6 @@ class FeaturePolicyEntry:
     kind: FeatureKind
     connect_tier: ConnectTier
     patterns: Tuple[str, ...] = ()
-    generator: Optional[Callable[..., str]] = None
-
-
-def _single_gen(tag: str) -> Callable[[List[Tuple[str, str]]], str]:
-    def _gen(pairs: List[Tuple[str, str]]) -> str:
-        method = getattr(FeatureCodeGenerator, f"generate_{tag}_feature", None)
-        if method is None:
-            return FeatureCodeGenerator.generate_substitution_feature(tag, pairs)
-        return method(pairs)
-
-    return _gen
 
 
 # Glyphs-compatible figure suffixes (.osf, .lf, .tf, …) included alongside existing patterns.
@@ -312,10 +301,7 @@ def generate_feature_fea(
 ) -> str:
     """Generate FEA block for a policy entry."""
     if entry.kind == "ligature":
-        ligs = ligatures or []
-        if entry.tag == "dlig":
-            return FeatureCodeGenerator.generate_dlig_feature(ligs)
-        return FeatureCodeGenerator.generate_liga_feature(ligs)
+        return FeatureCodeGenerator.generate_ligature_feature(entry.tag, ligatures or [])
 
     if entry.kind == "frac":
         return FeatureCodeGenerator.generate_frac_feature(
@@ -328,5 +314,4 @@ def generate_feature_fea(
     if entry.tag == "case":
         return FeatureCodeGenerator.generate_case_feature(pairs, font)
 
-    gen = _single_gen(entry.tag)
-    return gen(pairs)
+    return FeatureCodeGenerator.generate_substitution_feature(entry.tag, pairs)

@@ -181,10 +181,7 @@ def render_connect_fea(audit: FontFeatureAudit, plan: ConnectPlan, font: TTFont)
     for tag, status in sorted(plan.stylistic_sets.items()):
         if not status.missing_pairs:
             continue
-        ss_num = int(tag[2:])
-        fea = FeatureCodeGenerator.generate_stylistic_set_feature(
-            ss_num, status.missing_pairs, prefix=tag[:2]
-        )
+        fea = FeatureCodeGenerator.generate_substitution_feature(tag, status.missing_pairs)
         if fea:
             blocks.append(fea)
             blocks.append("")

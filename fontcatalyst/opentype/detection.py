@@ -10,15 +10,19 @@ from typing import Dict, List, Optional
 
 from fontTools.ttLib import TTFont
 
-from .config import CONFIG
 from .feature_policy import (
     FIGURE_VARIANT_SUFFIXES,
+    FRAC_FEATURE,
     LIGATURE_CODEPOINT_COMPONENTS,
     LIGATURE_GLYPH_NAME_COMPONENTS,
     LONG_S_T_FIRST_GLYPH_NAMES,
     LONG_S_T_LIGATURE_CODEPOINT,
+    SINGLE_FEATURES,
     ligature_tier_for_glyph,
 )
+
+# feature tag -> the glyph name endings that belong to it
+_SUFFIXES = {entry.tag: entry.patterns for entry in (*SINGLE_FEATURES, FRAC_FEATURE)}
 
 
 @dataclass
@@ -43,9 +47,6 @@ class GlyphClassification:
 
     is_swash: bool = False
     is_contextual_alternate: bool = False
-
-    is_mark: bool = False
-    mark_class: Optional[str] = None  # combining, accent, etc.
 
     # Phase 1 enhanced features
     is_fraction_numerator: bool = False
@@ -124,7 +125,6 @@ class UnifiedGlyphDetector:
             self._check_figure_variant(glyph_name, classification)
             self._check_swash(glyph_name, classification)
             self._check_contextual_alternate(glyph_name, classification)
-            self._check_mark(glyph_name, classification)
             # Phase 1 enhanced features
             self._check_fraction(glyph_name, classification)
             self._check_superscript(glyph_name, classification)
@@ -300,30 +300,9 @@ class UnifiedGlyphDetector:
                 classification.is_contextual_alternate = True
                 classification.base_glyph = base_name
 
-    def _check_mark(self, glyph_name: str, classification: GlyphClassification):
-        """Check if glyph is a mark."""
-        import unicodedata
-
-        # Unicode category check
-        if glyph_name in self.inv_cmap:
-            for cp in self.inv_cmap[glyph_name]:
-                cat = unicodedata.category(chr(cp))
-                if cat in ("Mn", "Mc", "Me"):
-                    classification.is_mark = True
-                    classification.mark_class = "unicode"
-                    return
-
-        # Pattern-based detection
-        lower = glyph_name.lower()
-        for pattern in CONFIG.MARK_PATTERNS:
-            if re.match(pattern, lower):
-                classification.is_mark = True
-                classification.mark_class = "pattern"
-                return
-
     def _check_fraction(self, glyph_name: str, classification: GlyphClassification):
         """Check if glyph is a fraction numerator or denominator."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("frac", [])
+        patterns = _SUFFIXES["frac"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -338,7 +317,7 @@ class UnifiedGlyphDetector:
 
     def _check_superscript(self, glyph_name: str, classification: GlyphClassification):
         """Check if glyph is a superscript variant."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("sups", [])
+        patterns = _SUFFIXES["sups"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -349,7 +328,7 @@ class UnifiedGlyphDetector:
 
     def _check_subscript(self, glyph_name: str, classification: GlyphClassification):
         """Check if glyph is a subscript variant."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("subs", [])
+        patterns = _SUFFIXES["subs"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -360,7 +339,7 @@ class UnifiedGlyphDetector:
 
     def _check_ordinal(self, glyph_name: str, classification: GlyphClassification):
         """Check if glyph is an ordinal variant."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("ordn", [])
+        patterns = _SUFFIXES["ordn"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -373,7 +352,7 @@ class UnifiedGlyphDetector:
         self, glyph_name: str, classification: GlyphClassification
     ):
         """Check if glyph is a caps-to-small-caps variant."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("c2sc", [])
+        patterns = _SUFFIXES["c2sc"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -386,7 +365,7 @@ class UnifiedGlyphDetector:
         self, glyph_name: str, classification: GlyphClassification
     ):
         """Check if glyph is a stylistic alternate (salt)."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("salt", [])
+        patterns = _SUFFIXES["salt"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -397,7 +376,7 @@ class UnifiedGlyphDetector:
 
     def _check_slashed_zero(self, glyph_name: str, classification: GlyphClassification):
         """Check if glyph is a slashed zero variant."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("zero", [])
+        patterns = _SUFFIXES["zero"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -410,7 +389,7 @@ class UnifiedGlyphDetector:
         self, glyph_name: str, classification: GlyphClassification
     ):
         """Check if glyph is a case-sensitive form variant."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("case", [])
+        patterns = _SUFFIXES["case"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]
@@ -421,7 +400,7 @@ class UnifiedGlyphDetector:
 
     def _check_titling(self, glyph_name: str, classification: GlyphClassification):
         """Check if glyph is a titling alternate."""
-        patterns = CONFIG.PHASE1_FEATURE_PATTERNS.get("titl", [])
+        patterns = _SUFFIXES["titl"]
         for pattern in patterns:
             if glyph_name.endswith(pattern):
                 base_name = glyph_name[: -len(pattern)]

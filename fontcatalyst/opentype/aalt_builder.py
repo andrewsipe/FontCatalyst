@@ -14,12 +14,12 @@ from .coverage import sort_coverage_tables_in_font
 from .feature_policy import aalt_source_tags
 from .gsub_merge import (
     _append_lookup,
-    _ensure_default_script,
     _ensure_gsub_table,
-    _find_feature_index,
+    _feature_indices,
     _register_feature_in_scripts,
 )
 from .otl_inventory import analyze_installed_features
+from .structure_checks import _real_type, _subtables
 from .wrapper_helpers import ensure_otl_scaffolding
 
 _SUPPORTED_SOURCE_LOOKUP_TYPES = frozenset({1, 4})
@@ -57,17 +57,18 @@ def generate_aalt_fea(
     return "\n".join(lines)
 
 
+def _source_lookups(gsub: otTables.GSUB, tag: str) -> List[int]:
+    """Lookup numbers used by any listing of the feature, each once, in the order they are listed."""
+    records = gsub.FeatureList.FeatureRecord
+    return list(dict.fromkeys(li for i in _feature_indices(gsub, tag) for li in records[i].Feature.LookupListIndex or []))
+
+
 def _source_has_unsupported_lookups(gsub: otTables.GSUB, source_tags: List[str]) -> bool:
-    for tag in source_tags:
-        feat_idx = _find_feature_index(gsub, tag)
-        if feat_idx is None:
-            continue
-        frec = gsub.FeatureList.FeatureRecord[feat_idx]
-        for li in frec.Feature.LookupListIndex or []:
-            lookup = gsub.LookupList.Lookup[li]
-            if lookup.LookupType not in _SUPPORTED_SOURCE_LOOKUP_TYPES:
-                return True
-    return False
+    return any(
+        _real_type("GSUB", gsub.LookupList.Lookup[li]) not in _SUPPORTED_SOURCE_LOOKUP_TYPES
+        for tag in source_tags
+        for li in _source_lookups(gsub, tag)
+    )
 
 
 def _collect_alternates_and_ligatures(
@@ -79,25 +80,17 @@ def _collect_alternates_and_ligatures(
     ligature_tags: List[str] = []
 
     for tag in source_tags:
-        feat_idx = _find_feature_index(gsub, tag)
-        if feat_idx is None:
-            continue
-        frec = gsub.FeatureList.FeatureRecord[feat_idx]
         tag_has_liga = False
-        for li in frec.Feature.LookupListIndex or []:
+        for li in _source_lookups(gsub, tag):
             lookup = gsub.LookupList.Lookup[li]
-            if lookup.LookupType == 1:
-                for subtable in lookup.SubTable:
-                    mapping = getattr(subtable, "mapping", None)
-                    if not mapping:
-                        continue
-                    for inp, out in mapping.items():
-                        bucket = alternates.setdefault(inp, [])
-                        if inp not in bucket:
-                            bucket.append(inp)
+            kind = _real_type("GSUB", lookup)
+            if kind == 1:
+                for subtable in _subtables(lookup):
+                    for inp, out in (getattr(subtable, "mapping", None) or {}).items():
+                        bucket = alternates.setdefault(inp, [inp])
                         if out not in bucket:
                             bucket.append(out)
-            elif lookup.LookupType == 4:
+            elif kind == 4:
                 tag_has_liga = True
                 if li not in lig_lookup_indices:
                     lig_lookup_indices.append(li)
@@ -152,24 +145,19 @@ def _attach_or_replace_aalt_feature(
     gsub: otTables.GSUB,
     lookup_indices: List[int],
 ) -> None:
-    feat_idx = _find_feature_index(gsub, "aalt")
-    if feat_idx is None:
+    listings = _feature_indices(gsub, "aalt")
+    if not listings:
         frec = otTables.FeatureRecord()
         frec.FeatureTag = "aalt"
         frec.Feature = otTables.Feature()
-        frec.Feature.LookupListIndex = lookup_indices
-        frec.Feature.LookupCount = len(lookup_indices)
         gsub.FeatureList.FeatureRecord.append(frec)
-        feat_idx = len(gsub.FeatureList.FeatureRecord) - 1
         gsub.FeatureList.FeatureCount = len(gsub.FeatureList.FeatureRecord)
-        _register_feature_in_scripts(gsub, feat_idx)
-        return
-
-    frec = gsub.FeatureList.FeatureRecord[feat_idx]
-    frec.Feature.LookupListIndex = lookup_indices
-    frec.Feature.LookupCount = len(lookup_indices)
-    _ensure_default_script(gsub)
-    _register_feature_in_scripts(gsub, feat_idx)
+        listings = [len(gsub.FeatureList.FeatureRecord) - 1]
+    for i in listings:
+        feature = gsub.FeatureList.FeatureRecord[i].Feature
+        feature.LookupListIndex = list(lookup_indices)
+        feature.LookupCount = len(lookup_indices)
+    _register_feature_in_scripts(gsub, listings[0])
 
 
 def apply_aalt_to_font(
@@ -205,7 +193,7 @@ def apply_aalt_to_font(
         return False, ["No aalt lookups to attach"]
 
     _attach_or_replace_aalt_feature(gsub, lookup_indices)
-    messages.extend(ensure_otl_scaffolding(font))
+    ensure_otl_scaffolding(font)
     sort_coverage_tables_in_font(font, verbose=False)
     parts = [f"Built aalt referencing {len(plan.source_tags)} feature(s)"]
     if ligature_tags:
@@ -214,16 +202,3 @@ def apply_aalt_to_font(
         parts.append(f"{sum(1 for a in alternates.values() if len(a) >= 2)} alternate set(s)")
     messages.append(" — ".join(parts))
     return True, messages
-
-
-def gsub_has_unsupported_lookups(font: TTFont) -> bool:
-    """True when any GSUB lookup type is outside simple/ligature substitution."""
-    if "GSUB" not in font:
-        return False
-    gsub = font["GSUB"].table
-    if not gsub.LookupList or not gsub.LookupList.Lookup:
-        return False
-    for lookup in gsub.LookupList.Lookup:
-        if lookup.LookupType not in _SUPPORTED_SOURCE_LOOKUP_TYPES:
-            return True
-    return False

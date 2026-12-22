@@ -6,7 +6,7 @@ from fontTools.ttLib import TTFont
 
 from .models import WrapStatus
 from .validation import FontValidator
-from .wrapper import WrapperStrategyEngine
+from .wrapper import create_plan
 
 
 def sfnt_version(font: TTFont) -> bytes | None:
@@ -35,11 +35,6 @@ def is_wrappable_sfnt(font: TTFont) -> bool:
     return outline_kind(font) in ("truetype", "cff")
 
 
-def is_truetype_outline_sfnt(font: TTFont) -> bool:
-    """True if font uses sfnt glyf/TrueType outline (legacy helper)."""
-    return outline_kind(font) == "truetype"
-
-
 def _scaffolding_parts(state) -> list[str]:
     parts: list[str] = []
     if not state.has_gsub:
@@ -53,7 +48,7 @@ def _scaffolding_parts(state) -> list[str]:
     return parts
 
 
-def assess_wrap_status(font: TTFont, *, preview_plan: bool = True) -> WrapStatus:
+def assess_wrap_status(font: TTFont) -> WrapStatus:
     """Determine wrap eligibility, scaffolding needs, and optional dry-run plan."""
     validator = FontValidator(font)
     state = validator.state
@@ -80,19 +75,10 @@ def assess_wrap_status(font: TTFont, *, preview_plan: bool = True) -> WrapStatus
     label = "TrueType" if kind == "truetype" else "OpenType/CFF"
     reason = f"{label} font needs scaffolding: " + ", ".join(parts)
 
-    wrap_plan_summary = ""
-    if preview_plan:
-        engine = WrapperStrategyEngine(font, validator)
-        plan, _ = engine.create_plan(
-            {"enrich": True, "skip_validation": False, "overwrite_cmap": False}
-        )
-        if plan.has_work():
-            wrap_plan_summary = plan.summarize()
-
     return WrapStatus(
         needs_scaffolding=True,
         can_wrap=True,
         reason=reason,
         outline_kind=kind,
-        wrap_plan_summary=wrap_plan_summary,
+        wrap_plan_summary=create_plan(font, validator).summarize(),
     )

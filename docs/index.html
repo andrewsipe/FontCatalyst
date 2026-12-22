@@ -35,11 +35,11 @@
     </p>
 
     <pre><code>uv tool install "fontcatalyst[otf] @ git+https://github.com/andrewsipe/FontCatalyst.git"
-fontcatalyst -r -ct fonts/   # unpack, check, and sort the results into folders</code></pre>
+fontcatalyst fonts/ -r -ct   # unpack, check, and sort the results into folders</code></pre>
 
     <div class="callout">
       <strong>Your originals stay.</strong> Unpacking writes new files. With <code>-ct</code>, the web fonts move to <code>_archive</code>
-      and anything that fails the check goes to <code>_quarantine</code>. A repair only runs when you ask for it with <code>--repair</code>.
+      and anything that can't be opened goes to <code>_quarantine</code>. A repair only runs when you ask for it with <code>--repair</code>.
     </div>
 
     <div class="card-grid">

@@ -232,7 +232,6 @@ def render_recommendations(audits: List[FontFeatureAudit]) -> str:
         lines.append(f"  {audit.path.name}")
         by_tier: Dict[RecommendTier, List[str]] = defaultdict(list)
         for rec in audit.recommendations:
-            label = tier_labels.get(rec.tier, rec.tier.value.upper())
             detail = f"{rec.tag} ({rec.missing_count} unwired) — {rec.reason}"
             by_tier[rec.tier].append(detail)
 

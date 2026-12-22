@@ -62,7 +62,7 @@ def test_merge_preserves_existing_features_when_adding_salt():
   sub a by a.alt;
 } salt;
 """
-    ok, messages = apply_features_to_font(font, connect_fea, merge_mode=True)
+    ok, messages = apply_features_to_font(font, connect_fea)
     assert ok
 
     all_tags, _, _ = get_existing_feature_tags(font)

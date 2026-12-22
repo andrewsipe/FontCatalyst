@@ -24,7 +24,6 @@ from fontcatalyst import __version__
 from fontcatalyst import provenance
 from fontcatalyst.folders import collect_earlier_runs, common_parent, remove_if_empty, slots_for
 from fontcatalyst.pipeline import convert_file, emit, emit_outcome, ingest_file, ttx_file
-from fontcatalyst.repair import ttx_available
 from fontcatalyst.sfnt import INPUT_EXTENSIONS
 
 PROG = "fontcatalyst"
@@ -46,15 +45,15 @@ PANEL_ROWS = (
 EXAMPLES = [
     ("fontcatalyst fonts/ -r", "unwrap webfonts and review"),
     ("fontcatalyst fonts/ -r -ct", "sort into _converted_top, _archive, _quarantine"),
-    ("fontcatalyst fonts/ -r --repair", "also apply coverage fixes or a TTX rebuild"),
+    ("fontcatalyst fonts/ -r --repair", "also put coverage and kerning tables in order"),
     ("fontcatalyst convert -2 woff2 fonts/", "lossless wrap as WOFF2"),
     ("fontcatalyst ttx fonts/ -r", "dump every font in the tree to TTX"),
 ]
 
 NOTES = [
     "A pass keeps the decompressed file. Questionable notes do not trigger a rewrite.",
-    "A fail names one repair — structure (coverage / PairPos) or ttx (table would not decompile) — or lists required tables that are absent. Missing tables are not repaired.",
-    "--repair runs only that repair. Healthy files are not sent through TTX.",
+    "A fail names the structure repair (coverage and PairPos order), a table that cannot be read, or required tables that are missing. Only the first one can be repaired.",
+    "--repair writes a new file, and only for fonts whose check named the repair. Running a command again does not write a result that is already there.",
     "With -c or -ct, successes move to the converted folder and originals to _archive. "
     "_quarantine is created only for a hard failure, and the error line includes the reason.",
 ]
@@ -90,11 +89,8 @@ CONVERT_NOTES = [
 ]
 
 EXIT_CODES = {
-    # A per-file refusal (already CFF, variable TTF, missing glyf, etc.) is an
-    # "error" outcome on that one file; it does not change the process exit
-    # code. Only an empty file list does.
-    "0": "finished (individual files may still be fail or error)",
-    "1": "no TTF, OTF, WOFF, or WOFF2 files found",
+    "0": "finished with no problems",
+    "1": "a font is bad or could not be processed, or no TTF, OTF, WOFF, or WOFF2 files were found",
 }
 
 
@@ -111,7 +107,7 @@ def _shared(
         "--include-generated", action="store_true",
         help="also process fonts inside folders from an earlier run, _archive originals included (they are converted again)",
     )
-    g_out.add_argument("-o", "--output-dir", type=Path, metavar="DIR", help="write results to DIR; leave sources in place")
+    g_out.add_argument("-o", "--output-dir", type=Path, metavar="DIR", help="write results to DIR; leave sources in place (not with -c or -ct)")
     g_out.add_argument(
         "-c", "--consolidate", nargs="?", const=consolidate, metavar="DIR",
         help=f"per source folder: DIR for results, plus _archive and _quarantine (default DIR: {consolidate})",
@@ -172,7 +168,7 @@ def build_ingest_parser() -> argparse.ArgumentParser:
     g_review.add_argument(
         "--repair",
         action="store_true",
-        help="apply the one repair named by the check (coverage sort, or a TTX rebuild)",
+        help="apply the repair named by the check (sorts coverage tables and PairPos records)",
     )
     g_gen.add_argument(
         "-h", "--help",
@@ -258,7 +254,7 @@ TTX_EXAMPLES = [
     ("fontcatalyst ttx fonts/ -r -ct", "sort .ttx files into _ttx_top"),
 ]
 TTX_NOTES = [
-    "This is a dump only. --repair is still the path that rebuilds a broken font through TTX.",
+    "This is a dump only. The font itself is not changed.",
     "ttx is called with --no-recalc-timestamp, so head.modified stays the time stored in the font.",
     "If the .ttx we would write is already there and matches this font, both files are left as they are.",
     "-r does not walk _archive, _quarantine, or the ttx output folders nested under the folder you passed. A folder you name directly is still processed.",
@@ -289,12 +285,20 @@ def build_ttx_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
+    args = parser.parse_args(argv)
+    if args.output_dir and (args.consolidate or args.consolidate_top):
+        parser.error("-o cannot be combined with -c or -ct: -o leaves the sources in place, -c and -ct move them")
+    return args
+
+
 def _collect(args) -> list[Path]:
     found = list(
         iter_font_files(
             paths=args.paths,
             recursive=args.recursive,
             allowed_extensions=INPUT_EXTENSIONS,
+            on_missing=lambda path: emit("fail", f"{path}: no such file or folder"),
         )
     )
     skip = _generated_dir_names(args)
@@ -306,7 +310,6 @@ def _collect(args) -> list[Path]:
     for item in found:
         (skipped if _inside_generated(Path(item), skip, explicit) else kept).append(Path(item))
     args._skipped_generated = skipped  # _run says so, instead of a bare "no files found"
-    args._generated_names = skip
     return kept
 
 
@@ -382,9 +385,6 @@ def _run(
     paths: list[Path],
     args,
     runner,
-    *,
-    empty_message: str | None = None,
-    empty_explanation: str | None = None,
 ) -> int:
     output_dir, consolidate, consolidate_top = _top_and_slots_args(args)
     gathered = 0
@@ -408,16 +408,15 @@ def _run(
                 "pass",
                 f"Collected {gathered} font{'' if gathered == 1 else 's'} from earlier runs: {where}.",
             )
-        args._skipped_generated = []  # they were gathered, not skipped
-    skipped = getattr(args, "_skipped_generated", [])
-    names = sorted(
-        {part for p in skipped for part in p.parts if part in getattr(args, "_generated_names", ())}
-    )
+    skipped = [p for p in getattr(args, "_skipped_generated", []) if p.exists()]  # -ct may have gathered some
+    names = sorted({p.parent.name for p in skipped})
+    if len(names) > 5:
+        names = [*names[:5], f"and {len(names) - 5} more"]
 
     def fonts(n: int) -> str:
         return f"{n} font" + ("" if n == 1 else "s")
 
-    if not paths and skipped:
+    if not paths and skipped and not gathered:
         emit(
             "error",
             f"No fonts to process: all {fonts(len(skipped))} found are inside folders from an earlier run"
@@ -432,11 +431,7 @@ def _run(
         emit("pass", "Done. Nothing new to convert.")
         return 0
     if not paths:
-        emit(
-            "error",
-            empty_message or "No TTF, OTF, WOFF, or WOFF2 files found.",
-            explanation=empty_explanation,
-        )
+        emit("error", "No TTF, OTF, WOFF, or WOFF2 files found.")
         return 1
     if skipped:
         emit(
@@ -502,7 +497,7 @@ def main(argv: list[str] | None = None) -> None:
 
     if argv and argv[0] == "convert":
         parser = build_convert_parser()
-        args = parser.parse_args(argv[1:])
+        args = _parse(parser, argv[1:])
         paths = _collect(args)
         code = _run(
             paths,
@@ -513,22 +508,12 @@ def main(argv: list[str] | None = None) -> None:
 
     if argv and argv[0] == "ttx":
         parser = build_ttx_parser()
-        args = parser.parse_args(argv[1:])
-        if not ttx_available():
-            emit("error", "ttx command not found. Install fonttools so ttx is on PATH.")
-            sys.exit(1)
+        args = _parse(parser, argv[1:])
         paths = _collect(args)
-        code = _run(
-            paths,
-            args,
-            ttx_file,
-            empty_message="Skipping _archive, _quarantine and _ttx, _ttx_top directories",
-            empty_explanation="No TTF, OTF, WOFF, or WOFF2 files found.",
-        )
-        sys.exit(code)
+        sys.exit(_run(paths, args, ttx_file))
 
     parser = build_ingest_parser()
-    args = parser.parse_args(argv)
+    args = _parse(parser, argv)
     paths = _collect(args)
     code = _run(
         paths,

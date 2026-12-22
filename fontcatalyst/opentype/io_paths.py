@@ -64,28 +64,6 @@ def report_dir_for_font(
     return Path(output_dir).resolve() / rel_parent / OTL_REPORTS_DIRNAME
 
 
-def audit_fea_path(
-    font_path: Path,
-    *,
-    scan_root: Optional[Path] = None,
-    output_dir: Optional[Path] = None,
-) -> Path:
-    return report_dir_for_font(
-        font_path, scan_root=scan_root, output_dir=output_dir
-    ) / f"{font_path.stem}_audit.fea"
-
-
-def audit_json_path(
-    font_path: Path,
-    *,
-    scan_root: Optional[Path] = None,
-    output_dir: Optional[Path] = None,
-) -> Path:
-    return report_dir_for_font(
-        font_path, scan_root=scan_root, output_dir=output_dir
-    ) / f"{font_path.stem}_audit.json"
-
-
 def connect_fea_path(
     font_path: Path,
     *,
@@ -94,7 +72,7 @@ def connect_fea_path(
 ) -> Path:
     return report_dir_for_font(
         font_path, scan_root=scan_root, output_dir=output_dir
-    ) / f"{font_path.stem}_connect.fea"
+    ) / f"{font_path.name}_connect.fea"
 
 
 def aalt_fea_path(
@@ -105,7 +83,7 @@ def aalt_fea_path(
 ) -> Path:
     return report_dir_for_font(
         font_path, scan_root=scan_root, output_dir=output_dir
-    ) / f"{font_path.stem}_aalt.fea"
+    ) / f"{font_path.name}_aalt.fea"
 
 
 def family_summary_path(

@@ -1,6 +1,6 @@
 """A font is skipped as "from an earlier run" because this tool wrote it there, not because of its folder's name."""
 
-from test_generated_folders import flat, listing, make, run
+from test_generated_folders import flat, make, run
 
 from fontcatalyst import provenance
 

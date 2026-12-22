@@ -11,11 +11,12 @@ from collections import OrderedDict
 from typing import Dict, List, Tuple
 
 from fontTools.otlLib.builder import LigatureSubstBuilder, SingleSubstBuilder
-from fontTools.ttLib import TTFont, newTable
+from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
 
 from .feature_extraction import ExistingSubstitutionExtractor
-from .wrapper_helpers import create_gsub, empty_otl_table
+from .structure_checks import _subtables
+from .wrapper_helpers import create_gsub
 
 _FEATURE_BLOCK_RE = re.compile(
     r"feature\s+(\w+)\s*\{(.*?)\}\s*\1\s*;",
@@ -29,7 +30,7 @@ _SUB_RULE_RE = re.compile(
 
 def _ensure_gsub_table(font: TTFont) -> otTables.GSUB:
     if "GSUB" not in font:
-        create_gsub(font, overwrite=False)
+        create_gsub(font)
     gsub = font["GSUB"].table
     if gsub.LookupList is None:
         gsub.LookupList = otTables.LookupList()
@@ -64,15 +65,15 @@ def _ensure_default_script(gsub: otTables.GSUB) -> None:
     gsub.ScriptList.ScriptCount = 1
 
 
-def _find_feature_index(gsub: otTables.GSUB, feature_tag: str) -> int | None:
-    for idx, frec in enumerate(gsub.FeatureList.FeatureRecord or []):
-        if frec.FeatureTag == feature_tag:
-            return idx
-    return None
+def _feature_indices(gsub: otTables.GSUB, feature_tag: str) -> List[int]:
+    """Every listing of a feature. A font often lists one several times, once per script or language."""
+    return [i for i, frec in enumerate(gsub.FeatureList.FeatureRecord or []) if frec.FeatureTag == feature_tag]
 
 
 def _register_feature_in_scripts(gsub: otTables.GSUB, feature_index: int) -> None:
+    """List the feature in every script and language that does not have a listing of it yet."""
     _ensure_default_script(gsub)
+    listings = set(_feature_indices(gsub, gsub.FeatureList.FeatureRecord[feature_index].FeatureTag))
     for srec in gsub.ScriptList.ScriptRecord:
         lang_systems: List[otTables.LangSys] = []
         if srec.Script.DefaultLangSys is not None:
@@ -82,7 +83,7 @@ def _register_feature_in_scripts(gsub: otTables.GSUB, feature_index: int) -> Non
                 lang_systems.append(langrec.LangSys)
         for langsys in lang_systems:
             indices = list(langsys.FeatureIndex or [])
-            if feature_index not in indices:
+            if listings.isdisjoint(indices):
                 indices.append(feature_index)
                 langsys.FeatureIndex = indices
                 langsys.FeatureCount = len(indices)
@@ -95,25 +96,24 @@ def _append_lookup(gsub: otTables.GSUB, lookup: otTables.Lookup) -> int:
 
 
 def _attach_lookup_to_feature(gsub: otTables.GSUB, feature_tag: str, lookup_idx: int) -> None:
-    feat_idx = _find_feature_index(gsub, feature_tag)
-    if feat_idx is None:
+    listings = _feature_indices(gsub, feature_tag)
+    if not listings:
         frec = otTables.FeatureRecord()
         frec.FeatureTag = feature_tag
         frec.Feature = otTables.Feature()
         frec.Feature.LookupListIndex = [lookup_idx]
         frec.Feature.LookupCount = 1
         gsub.FeatureList.FeatureRecord.append(frec)
-        feat_idx = len(gsub.FeatureList.FeatureRecord) - 1
         gsub.FeatureList.FeatureCount = len(gsub.FeatureList.FeatureRecord)
-        _register_feature_in_scripts(gsub, feat_idx)
+        _register_feature_in_scripts(gsub, len(gsub.FeatureList.FeatureRecord) - 1)
         return
 
-    frec = gsub.FeatureList.FeatureRecord[feat_idx]
-    indices = list(frec.Feature.LookupListIndex or [])
-    if lookup_idx not in indices:
-        indices.append(lookup_idx)
-        frec.Feature.LookupListIndex = indices
-        frec.Feature.LookupCount = len(indices)
+    for i in listings:
+        feature = gsub.FeatureList.FeatureRecord[i].Feature
+        indices = list(feature.LookupListIndex or [])
+        if lookup_idx not in indices:
+            feature.LookupListIndex = [*indices, lookup_idx]
+            feature.LookupCount = len(feature.LookupListIndex)
 
 
 def _block_is_contextual(block_body: str) -> bool:
@@ -184,8 +184,7 @@ def _feature_single_mappings(gsub: otTables.GSUB, feature_tag: str) -> Dict[str,
         for idx in rec.Feature.LookupListIndex or []:
             if idx >= len(lookups):
                 continue
-            for st in lookups[idx].SubTable:
-                st = getattr(st, "ExtSubTable", None) or st
+            for st in _subtables(lookups[idx]):
                 mapping = getattr(st, "mapping", None)
                 if isinstance(mapping, dict):
                     for inp, out in mapping.items():
@@ -265,11 +264,11 @@ def merge_ligature_substitutions(
     return len(new_ligs)
 
 
-def merge_gsub_from_fea(font: TTFont, fea_content: str) -> Tuple[bool, List[str]]:
+def merge_gsub_from_fea(font: TTFont, fea_content: str) -> Tuple[int, List[str]]:
     """
     Append simple substitution/ligature rules from FEA into existing GSUB.
 
-    Contextual feature blocks are skipped (reported in messages).
+    Contextual feature blocks are skipped (reported in messages). Returns (rules added or replaced, messages).
     """
     messages: List[str] = []
     features, contextual_tags = parse_simple_feature_rules(fea_content)
@@ -279,11 +278,6 @@ def merge_gsub_from_fea(font: TTFont, fea_content: str) -> Tuple[bool, List[str]
             "Skipped contextual features (not safe to auto-merge): "
             + ", ".join(contextual_tags)
         )
-
-    if not features:
-        if contextual_tags:
-            return True, messages
-        return False, ["No mergeable substitution rules found in FEA"]
 
     total = 0
     for tag, rules in sorted(features.items()):
@@ -296,7 +290,4 @@ def merge_gsub_from_fea(font: TTFont, fea_content: str) -> Tuple[bool, List[str]
             messages.append(f"Replaced {replaced} rule(s) in feature '{tag}' with a better-ranked variant")
         total += added + replaced
 
-    if total == 0 and not contextual_tags:
-        messages.append("No new substitutions to merge (all already present)")
-
-    return True, messages
+    return total, messages

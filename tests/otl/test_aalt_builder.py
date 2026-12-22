@@ -9,7 +9,6 @@ from fontcatalyst.opentype.aalt_builder import (
     apply_aalt_to_font,
     build_aalt_plan,
     generate_aalt_fea,
-    gsub_has_unsupported_lookups,
 )
 from fontcatalyst.opentype.analyze import get_existing_feature_tags
 from fontcatalyst.opentype.feature_policy import aalt_source_tags
@@ -105,7 +104,6 @@ def test_apply_aalt_blocked_on_unsupported_lookup():
     gsub.table.FeatureList.FeatureCount = 1
     font["GSUB"] = gsub
 
-    assert gsub_has_unsupported_lookups(font)
     installed = analyze_installed_features(font)
     assert "salt" in installed
     plan = build_aalt_plan(font)

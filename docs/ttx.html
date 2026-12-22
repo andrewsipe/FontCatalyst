@@ -40,10 +40,9 @@ fontcatalyst ttx fonts/ -r -ct</code></pre>
 
     <h2>Running it again</h2>
     <p><code>-r</code> does not walk <code>_archive</code>, <code>_quarantine</code>, <code>_ttx</code>, or <code>_ttx_top</code> when they sit inside a broader folder. A folder you name directly is still processed. A font that is still in the source folder, with a matching <code>.ttx</code> already written, is left alone. The font is not renamed, and a <code>#1</code> copy is not added. A different font that happens to share the stem still gets <code>#1</code>.</p>
-    <p>When those folders are the only fonts left, the line is: <code>Skipping _archive, _quarantine and _ttx, _ttx_top directories: No TTF, OTF, WOFF, or WOFF2 files found.</code></p>
 
     <div class="callout warn">
-      <strong>Repair is separate.</strong> <code>--repair</code> on the default command is still the only path that rebuilds a font through TTX, and only when a table will not decompile.
+      <strong>This is a dump only.</strong> The font itself is not changed.
     </div>
 
     <h2>Folders</h2>

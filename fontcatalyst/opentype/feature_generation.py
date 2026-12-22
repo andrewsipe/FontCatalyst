@@ -13,27 +13,17 @@ class FeatureCodeGenerator:
     """Generate .fea code from detected glyph patterns."""
 
     @staticmethod
-    def generate_liga_feature(ligatures: List[Tuple[List[str], str]]) -> str:
-        """Generate liga (standard ligatures) feature code."""
+    def generate_ligature_feature(
+        feature_tag: str, ligatures: List[Tuple[List[str], str]]
+    ) -> str:
+        """Generate a ligature feature (liga, dlig)."""
         if not ligatures:
             return ""
 
-        lines = ["feature liga {"]
+        lines = [f"feature {feature_tag} {{"]
         for components, lig_glyph in ligatures:
             lines.append(f"  sub {' '.join(components)} by {lig_glyph};")
-        lines.append("} liga;")
-        return "\n".join(lines)
-
-    @staticmethod
-    def generate_dlig_feature(ligatures: List[Tuple[List[str], str]]) -> str:
-        """Generate dlig (discretionary ligatures) feature code."""
-        if not ligatures:
-            return ""
-
-        lines = ["feature dlig {"]
-        for components, lig_glyph in ligatures:
-            lines.append(f"  sub {' '.join(components)} by {lig_glyph};")
-        lines.append("} dlig;")
+        lines.append(f"}} {feature_tag};")
         return "\n".join(lines)
 
     @staticmethod
@@ -47,24 +37,6 @@ class FeatureCodeGenerator:
         lines = [f"feature {feature_tag} {{"]
         for base_glyph, variant_glyph in substitutions:
             lines.append(f"  sub {base_glyph} by {variant_glyph};")
-        lines.append(f"}} {feature_tag};")
-
-        return "\n".join(lines)
-
-    @staticmethod
-    def generate_stylistic_set_feature(
-        ss_num: int, substitutions: List[Tuple[str, str]], prefix: str = "ss"
-    ) -> str:
-        """Generate a stylistic set (ss01-ss20) or character variant (cv01-cv99) feature."""
-        if not substitutions:
-            return ""
-
-        feature_tag = f"{prefix}{ss_num:02d}"
-        lines = [f"feature {feature_tag} {{"]
-
-        for base_glyph, variant_glyph in substitutions:
-            lines.append(f"  sub {base_glyph} by {variant_glyph};")
-
         lines.append(f"}} {feature_tag};")
 
         return "\n".join(lines)
@@ -128,16 +100,6 @@ class FeatureCodeGenerator:
 
         lines.append("} frac;")
         return "\n".join(lines)
-
-    @staticmethod
-    def generate_sups_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate sups (superscripts) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("sups", substitutions)
-
-    @staticmethod
-    def generate_subs_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate subs (subscripts) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("subs", substitutions)
 
     @staticmethod
     def generate_ordn_feature(
@@ -211,37 +173,6 @@ class FeatureCodeGenerator:
         return "\n".join(lines)
 
     @staticmethod
-    def generate_c2sc_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate c2sc (caps to small caps) feature code."""
-        if not substitutions:
-            return ""
-
-        lines = ["feature c2sc {"]
-        lines.append("  # Caps to Small Caps - maps uppercase to small caps")
-        for base_glyph, variant_glyph in substitutions:
-            lines.append(f"  sub {base_glyph} by {variant_glyph};")
-        lines.append("} c2sc;")
-        return "\n".join(lines)
-
-    @staticmethod
-    def generate_salt_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate salt (stylistic alternates) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("salt", substitutions)
-
-    @staticmethod
-    def generate_zero_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate zero (slashed zero) feature code."""
-        if not substitutions:
-            return ""
-
-        lines = ["feature zero {"]
-        lines.append("  # Slashed Zero - substitutes zero with slashed variant")
-        for base_glyph, variant_glyph in substitutions:
-            lines.append(f"  sub {base_glyph} by {variant_glyph};")
-        lines.append("} zero;")
-        return "\n".join(lines)
-
-    @staticmethod
     def generate_case_feature(
         substitutions: List[Tuple[str, str]], font: Optional[TTFont] = None
     ) -> str:
@@ -295,75 +226,3 @@ class FeatureCodeGenerator:
 
         lines.append("} case;")
         return "\n".join(lines)
-
-    @staticmethod
-    def generate_titl_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate titl (titling alternates) feature code."""
-        if not substitutions:
-            return ""
-
-        lines = ["feature titl {"]
-        lines.append("  # Titling Alternates - display forms for titles")
-        for base_glyph, variant_glyph in substitutions:
-            lines.append(f"  sub {base_glyph} by {variant_glyph};")
-        lines.append("} titl;")
-        return "\n".join(lines)
-
-    @staticmethod
-    def generate_numr_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate numr (standalone numerators) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("numr", substitutions)
-
-    @staticmethod
-    def generate_dnom_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate dnom (standalone denominators) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("dnom", substitutions)
-
-    @staticmethod
-    def generate_sinf_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate sinf (scientific inferiors) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("sinf", substitutions)
-
-    @staticmethod
-    def generate_hist_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate hist (historical forms) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("hist", substitutions)
-
-    @staticmethod
-    def generate_smcp_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate smcp (small caps) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("smcp", substitutions)
-
-    @staticmethod
-    def generate_onum_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate onum (oldstyle figures) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("onum", substitutions)
-
-    @staticmethod
-    def generate_lnum_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate lnum (lining figures) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("lnum", substitutions)
-
-    @staticmethod
-    def generate_tnum_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate tnum (tabular figures) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("tnum", substitutions)
-
-    @staticmethod
-    def generate_pnum_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate pnum (proportional figures) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("pnum", substitutions)
-
-    @staticmethod
-    def generate_swsh_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Generate swsh (swashes) feature code."""
-        return FeatureCodeGenerator.generate_substitution_feature("swsh", substitutions)
-
-    @staticmethod
-    def generate_calt_feature(substitutions: List[Tuple[str, str]]) -> str:
-        """Emit simple one-to-one lookups for ``calt``-tagged glyphs.
-
-        Real contextual alternates need explicit backtrack / lookahead; detection only
-        assigns ``.calt`` suffixes here—plain ``.alt`` variants are routed to ``salt``.
-        """
-        return FeatureCodeGenerator.generate_substitution_feature("calt", substitutions)

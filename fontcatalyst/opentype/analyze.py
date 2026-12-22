@@ -8,14 +8,13 @@ from typing import Dict, List, Set, Tuple
 from fontTools.ttLib import TTFont
 
 from .detection import UnifiedGlyphDetector
-from .feature_extraction import ExistingSubstitutionExtractor, FeatureExtractor
+from .feature_extraction import ExistingSubstitutionExtractor
 from .feature_policy import (
     FRAC_FEATURE,
     LIGATURE_FEATURES,
     SINGLE_FEATURES,
     detect_frac_parts,
     detect_single_pairs,
-    policy_by_tag,
 )
 from .structure_checks import find_structure_notes
 from .models import (
@@ -200,7 +199,6 @@ def _classify_stylistic_set(
 def analyze_font(font: TTFont, path: Path) -> FontFeatureAudit:
     """Produce structured audit for one font."""
     detector = UnifiedGlyphDetector(font)
-    extractor = FeatureExtractor(font)
     existing_extractor = ExistingSubstitutionExtractor(font)
     validator = FontValidator(font)
 
@@ -312,13 +310,8 @@ def analyze_font(font: TTFont, path: Path) -> FontFeatureAudit:
         glyph_inventory=glyph_inventory,
         otl_stripped_suspected=otl_stripped,
         has_gsub_table=validator.state.has_gsub,
-        active_fea=extractor.extract_all_features_as_fea(),
         warnings=warnings,
     )
     audit.recommendations = compute_recommendations(audit)
     audit.structure_notes = find_structure_notes(font)
     return audit
-
-
-def policy_for_tag(tag: str):
-    return policy_by_tag().get(tag)

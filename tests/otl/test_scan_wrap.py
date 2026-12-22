@@ -9,7 +9,7 @@ from fontTools.pens.t2CharStringPen import T2CharStringPen
 
 from fontcatalyst.opentype.analyze import analyze_font
 from fontcatalyst.opentype.wrap_assess import assess_wrap_status, is_wrappable_sfnt
-from otl.conftest import _empty_glyph, minimal_font
+from otl.conftest import minimal_font
 
 
 def _minimal_cff_font(glyph_names: list[str]):

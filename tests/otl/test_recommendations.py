@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fontTools.ttLib import newTable
-from fontTools.ttLib.tables import otTables
 
 from fontcatalyst.opentype.analyze import analyze_font
 from fontcatalyst.opentype.connect import build_connect_plan
 from fontcatalyst.opentype.models import RecommendTier
-from fontcatalyst.opentype.recommendations import compute_recommendations, tier_for_gap
+from fontcatalyst.opentype.recommendations import tier_for_gap
 from otl.conftest import minimal_font
 
 
