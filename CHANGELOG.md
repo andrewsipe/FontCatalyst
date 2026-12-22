@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [1.9.0] - 2026-12-22
 
 ### Fixed: features that could be lost
 - `features wrap` and `features pipeline` could erase features a font already had. Adding ligatures replaced the whole GSUB table, copying old kerning replaced the whole GPOS table, and adding caret positions replaced the glyph classes. Wrap now only adds. Old kerning is copied only when GPOS is empty.
