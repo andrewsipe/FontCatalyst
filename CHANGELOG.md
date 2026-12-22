@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.0.0] - 2026-12-22
 
 The features commands are rebuilt around the naming rules font editors publish. They do more, touch fewer fonts, and are about a quarter of the code.
 

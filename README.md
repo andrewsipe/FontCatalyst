@@ -1,6 +1,6 @@
 # FontCatalyst
 
-**Version 1.9.0** · [Docs](https://andrewsipe.github.io/FontCatalyst/)
+**Version 2.0.0** · [Docs](https://andrewsipe.github.io/FontCatalyst/)
 
 Fonts downloaded from websites usually come as WOFF or WOFF2 files. Those are web fonts: a normal font packed for faster downloads, which your Mac or PC can't install directly.
 
