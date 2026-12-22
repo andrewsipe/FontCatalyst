@@ -33,7 +33,7 @@ DOCS_HINT = "https://andrewsipe.github.io/FontCatalyst/"
 
 EXIT_CODES = {
     "0": "finished with no errors",
-    "1": "no fonts found, a font could not be processed, verify found errors, or you canceled the pipeline",
+    "1": "no fonts found, a font could not be processed, or verify found errors",
 }
 
 # command -> (panel text, panel rows, examples, notes)
