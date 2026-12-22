@@ -78,24 +78,32 @@ It opens the file, reads every table, checks that coverage and kerning tables ar
 
 ### OpenType features
 
-`fontcatalyst features` checks and repairs a font's GSUB and GPOS features (it used to be the separate Opentype_Tools package; `otl` still works).
+`fontcatalyst features` looks at, builds and checks a font's GSUB and GPOS features (it used to be the separate Opentype_Tools package, and `otl` still works).
 
 ```bash
-fontcatalyst features scan -r fonts/                          # what's there and what's missing
-fontcatalyst features pipeline -r --backup -y fonts/          # scan, repair and check in one go
+fontcatalyst features scan -r fonts/                 # what each font has, and what it could use
+fontcatalyst features connect -r fonts/              # preview the features it would build
+fontcatalyst features pipeline -r --backup fonts/    # repair and build in one go
 ```
 
 | Command | What it does |
 |---|---|
-| `scan` | Lists installed features, gaps and recommendations |
-| `wrap` | Adds the OpenType structure a font needs |
-| `connect` | Reconnects features the glyphs could use; `--apply` writes them |
-| `aalt` | Builds an `aalt` feature from the others |
-| `verify` | A read-only health check |
+| `scan` | Lists features, the glyphs no feature uses, and what the other commands could add |
+| `wrap` | Adds missing OpenType tables, copies kerning from the old `kern` table, and marks combining accents |
+| `connect` | Builds features from glyph names. Fonts change only with `--apply` |
+| `aalt` | Builds an `aalt` feature from the others. Fonts change only with `--apply` |
+| `verify` | Checks the layout tables without changing anything |
 | `sort` | Puts GSUB, GPOS and GDEF coverage tables in order |
-| `pipeline` | All of the above, in order |
+| `pipeline` | Runs `wrap`, `connect` and `sort`, checks each font, and saves it once |
 
-Every features command takes `-r`, `--dry-run`, `-y` and `--report-dir`. The ones that change fonts also take `--backup`, which copies the originals to a `backups` folder first. Later runs leave that folder alone. A font is never saved if it would lose a feature it already has.
+**How features are built.** Font editors name alternates by what they're for: `a.sc` is a small capital, `one.tf` a tabular figure, `f_i` a ligature. `connect` reads those names and writes the matching features.
+
+- A font with no features gets every feature its names allow: small capitals, figure styles, superiors, fractions, ordinals, case-sensitive forms, stylistic sets, character variants, swashes and ligatures.
+- A font that already has features is somebody's finished work, so it's left alone. To add one yourself, name it: `connect --add smcp,c2sc`. The font's own rules never change.
+- An `fi` or `fl` glyph is switched on only when it's about as tall and wide as its letters. Some old fonts keep a star or a blank there. The ones left out are named.
+- Glyph names that say nothing are left alone. Language forms (`locl`) and contextual alternates (`calt`) are not built.
+
+The commands that change fonts take `--dry-run`, `-y` and `--backup`, which copies the originals to a `backups` folder first. Later runs leave that folder alone. A font is never saved if it would lose a feature it already has. `fontcatalyst features connect --help` lists every option.
 
 The [docs site](https://andrewsipe.github.io/FontCatalyst/) covers every option. `fontcatalyst --help` lists them too.
 

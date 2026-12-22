@@ -1,18 +1,24 @@
 """Read-only checks on how GSUB and GPOS are put together.
 
-``connect`` only adds simple substitutions and ligatures. Everything here is outside what it can change, so these are
-reported, never fixed: broken or unused lookups, features no script reaches, kerning that is not wired, marks that
-cannot attach, and the contextual lookups that connect leaves alone.
+``connect`` only adds rules. Everything here is outside what it can change, so these are reported, never fixed: broken
+or unused lookups, features no script reaches or that are empty, kerning that is not wired, and marks that cannot attach.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Dict, Iterable, List, Set
 
 from fontTools.ttLib import TTFont
 
-from .models import StructureNote
+
+@dataclass
+class StructureNote:
+    severity: str  # "error" | "warning" | "info"
+    code: str
+    message: str
+
 
 # Real lookup types (after unwrapping extensions) that are contextual.
 _CONTEXTUAL = {"GSUB": {5, 6, 8}, "GPOS": {7, 8}}
@@ -20,6 +26,16 @@ _EXTENSION = {"GSUB": 7, "GPOS": 9}
 _PAIR = 2  # GPOS pair adjustment (kerning)
 _MARK_TAGS = {"mark", "mkmk", "abvm", "blwm"}
 _COMBINING = range(0x0300, 0x0370)
+
+
+# Feature records that are routinely empty and harmless: rvrn is filled by a variable font's FeatureVariations rather
+# than its own lookup list, and the others are placeholders tools leave behind. Seen on hundreds of fonts.
+EXPECTED_EMPTY_TAGS = {"rvrn", "rlig", "rclt", "cpsp", "size"}
+
+
+def feature_records(font: TTFont, table: str) -> list:
+    layout = font[table].table if table in font else None
+    return list(getattr(getattr(layout, "FeatureList", None), "FeatureRecord", None) or [])
 
 
 def _real_type(table: str, lookup) -> int:
@@ -61,7 +77,7 @@ def _walk_table(font: TTFont, table: str, notes: List[StructureNote]) -> Dict[st
         return facts
     t = font[table].table
     lookups = list(getattr(getattr(t, "LookupList", None), "Lookup", None) or [])
-    features = list(getattr(getattr(t, "FeatureList", None), "FeatureRecord", None) or [])
+    features = feature_records(font, table)
     n = len(lookups)
     if not lookups and not features:
         return facts
@@ -123,6 +139,14 @@ def _walk_table(font: TTFont, table: str, notes: List[StructureNote]) -> Dict[st
             req = getattr(ls, "ReqFeatureIndex", 0xFFFF)
             if req != 0xFFFF:
                 reached.add(req)
+    if features and not script_records:
+        notes.append(StructureNote("warning", f"{table.lower()}-no-scripts",
+            f"{table}: no script lists the features, so apps may not offer them"))
+    empty = sorted({r.FeatureTag for r in features} - {r.FeatureTag for r in features if r.Feature.LookupListIndex}
+                   - EXPECTED_EMPTY_TAGS)
+    if empty:
+        notes.append(StructureNote("warning", f"{table.lower()}-empty-feature",
+            f"{table}: feature(s) with no rules: {', '.join(empty)}"))
     if script_records:
         lost = sorted({rec.FeatureTag for i, rec in enumerate(features) if i not in reached})
         if lost:
@@ -137,7 +161,7 @@ def _walk_table(font: TTFont, table: str, notes: List[StructureNote]) -> Dict[st
     if contextual:
         listing = ", ".join(f"{tag} ({count})" for tag, count in sorted(contextual.items()))
         notes.append(StructureNote("info", f"{table.lower()}-contextual",
-            f"{table}: contextual lookups connect and aalt leave alone: {listing}"))
+            f"{table}: contextual rules, left alone: {listing}"))
     return facts
 
 

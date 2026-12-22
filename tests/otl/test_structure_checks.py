@@ -94,13 +94,18 @@ def test_a_lookup_used_only_by_feature_variations_is_not_unused():
     assert "gsub-unused-lookup" not in _codes(font)
 
 
-def test_routinely_empty_feature_records_are_not_reported():
-    import inspect
+def test_empty_features_are_reported_unless_they_are_routinely_empty():
+    font = _font("feature liga { sub a b by a; } liga;")
+    records = font["GSUB"].table.FeatureList.FeatureRecord
+    for tag in ("rvrn", "calt"):
+        record = copy.deepcopy(records[0])
+        record.FeatureTag, record.Feature.LookupListIndex = tag, []
+        records.append(record)
+    messages = [n.message for n in find_structure_notes(font) if n.code == "gsub-empty-feature"]
+    assert messages == ["GSUB: feature(s) with no rules: calt"]
 
-    from fontcatalyst.opentype.models import InstalledFeatureDetail
-    from fontcatalyst.opentype.otl_inventory import empty_installed_tags
 
-    base = {k: (0 if "count" in k else (False if k == "populated" else "x")) for k in inspect.signature(InstalledFeatureDetail).parameters}
-    installed = {t: InstalledFeatureDetail(**{**base, "tag": t}) for t in ("rvrn", "rlig", "cpsp", "calt", "liga")}
-    assert empty_installed_tags(installed) == ["calt", "liga"]
-    assert "rvrn" in empty_installed_tags(installed, include_expected=True)
+def test_features_no_script_lists_are_reported():
+    font = _font("feature liga { sub a b by a; } liga;")
+    font["GSUB"].table.ScriptList.ScriptRecord = []
+    assert "gsub-no-scripts" in _codes(font)

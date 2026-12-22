@@ -1,4 +1,4 @@
-"""Wrap, connect and aalt only add to a font. Every feature, language and glyph class it had is still there after."""
+"""The features commands only add to a font. Every feature, language and glyph class it had is still there after."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def make(path, extra=(), fea="", change=None):
         cmap[0x301] = "acutecomb"
     fb.setupCharacterMap(cmap)
     fb.setupGlyf({g: _empty_glyph() for g in order})
-    fb.setupHorizontalMetrics({g: (500, 0) for g in order})
+    fb.setupHorizontalMetrics({g: (300 if g == "i" else 500 * (g.count("_") + 1), 0) for g in order})
     fb.setupHorizontalHeader(ascent=800, descent=-200)
     fb.setupNameTable({"familyName": "Probe", "styleName": "Regular"})
     fb.setupOS2()
@@ -58,13 +58,13 @@ def tags(path, table="GSUB"):
     return {item[3] for item in layout_inventory(TTFont(path)) if item[0] == table}
 
 
-@pytest.mark.parametrize("command", [["wrap"], ["pipeline"]])
-def test_adding_ligatures_keeps_the_other_features(tmp_path, command):
-    fea = "feature smcp { sub a by a.sc; } smcp; feature calt { sub b a' by a.x; } calt;" + KERN
+def test_added_features_keep_the_ones_a_font_has(tmp_path):
+    fea = "feature onum { sub A by B; } onum; feature calt { sub b a' by a.x; } calt;" + KERN
     path = make(tmp_path / "Probe.ttf", ["a.sc", "a.x", "f_i"], fea, drop_gdef)
-    assert main([*command, "-y", str(path)]) == 0
-    assert tags(path) >= {"smcp", "calt", "liga"}
-    assert tags(path, "GPOS") == {"kern"}
+    assert main(["pipeline", "-y", str(path)]) == 0
+    assert tags(path) == {"onum", "calt"}  # finished work: wrapped, but no feature it did not ask for
+    assert main(["connect", "--add", "smcp,liga", "--apply", "-y", str(path)]) == 0
+    assert tags(path) == {"onum", "calt", "smcp", "liga"} and tags(path, "GPOS") == {"kern"}
 
 
 def test_old_kerning_is_not_copied_over_existing_gpos_rules(tmp_path):
@@ -83,13 +83,18 @@ def test_old_kerning_is_copied_into_a_font_without_gpos(tmp_path):
     assert tags(path, "GPOS") == {"kern"}
 
 
-def test_adding_carets_keeps_the_glyph_classes(tmp_path):
-    path = make(tmp_path / "Probe.ttf", ["acutecomb", "f_i"], MARK)  # no GSUB, so wrap has work
+def test_wrap_keeps_the_glyph_classes_a_font_has(tmp_path):
+    path = make(tmp_path / "Probe.ttf", ["acutecomb"], MARK)  # no GSUB, so wrap has work
     before = dict(TTFont(path)["GDEF"].table.GlyphClassDef.classDefs)
     assert before and main(["wrap", "-y", str(path)]) == 0
-    gdef = TTFont(path)["GDEF"].table
-    assert gdef.GlyphClassDef.classDefs == before
-    assert gdef.LigCaretList.Coverage.glyphs == ["f_i"]
+    assert TTFont(path)["GDEF"].table.GlyphClassDef.classDefs == before
+
+
+def test_wrap_marks_accents_and_not_a_trademark(tmp_path):
+    path = make(tmp_path / "Probe.ttf", ["acutecomb", "acutecomb.case", "trademark", "check.mark"])
+    assert main(["wrap", "-y", str(path)]) == 0
+    classes = TTFont(path)["GDEF"].table.GlyphClassDef.classDefs
+    assert {g for g, c in classes.items() if c == 3} == {"acutecomb", "acutecomb.case"}
 
 
 def test_connect_reaches_every_listing_of_a_feature(tmp_path):
@@ -102,7 +107,7 @@ def test_connect_reaches_every_listing_of_a_feature(tmp_path):
 
     fea = "languagesystem DFLT dflt; languagesystem latn dflt; feature smcp { sub a by a.sc; } smcp;"
     path = make(tmp_path / "Probe.ttf", ["a.sc", "b.sc"], fea, split)
-    assert main(["connect", "--apply", "-y", str(path)]) == 0
+    assert main(["connect", "--add", "smcp", "--apply", "-y", str(path)]) == 0
     gsub = TTFont(path)["GSUB"].table
     for record in gsub.FeatureList.FeatureRecord:
         rules = {}
@@ -120,11 +125,11 @@ def test_rules_in_extension_lookups_count_as_installed(tmp_path):
     before = path.read_bytes()
     assert TTFont(path)["GSUB"].table.LookupList.Lookup[0].LookupType == 7
     assert main(["verify", str(path)]) == 0
-    assert main(["connect", "--apply", "-y", str(path)]) == 0
+    assert main(["connect", "--add", "smcp,liga", "--apply", "-y", str(path)]) == 0
     assert path.read_bytes() == before  # nothing was missing, so nothing was written
 
 
-@pytest.mark.parametrize("command", [["connect", "--apply"], ["pipeline", "--no-aalt"]])
+@pytest.mark.parametrize("command", [["connect", "--apply", "--add", "smcp"], ["pipeline"]])
 def test_nothing_is_saved_when_the_fonts_own_rule_wins(tmp_path, command):
     path = make(tmp_path / "Probe.ttf", ["a.sc", "a.own"], "feature smcp { sub a by a.own; } smcp; table GDEF { GlyphClassDef [A-Z a-z], , , ; } GDEF;" + KERN)
     before = path.read_bytes()
@@ -151,20 +156,12 @@ def test_a_second_run_leaves_the_backups_alone(tmp_path):
     assert not (tmp_path / "backups" / "backups").exists()
 
 
-def test_a_ttf_and_an_otf_with_one_name_get_their_own_plans(tmp_path):
-    ligature = "feature liga { sub A B by C; } liga;"
-    ttf = make(tmp_path / "Probe.ttf", ["a.sc"], ligature)
-    otf = make(tmp_path / "Probe.otf", ["b.sc"], ligature)
-    assert main(["connect", "--apply", "-y", str(tmp_path)]) == 0
-    assert "smcp" in tags(ttf) and "smcp" in tags(otf)
-
-
-@pytest.mark.parametrize("command", ["scan", "verify"])
+@pytest.mark.parametrize("command", [["scan"], ["verify", "-v"]])
 def test_one_unreadable_font_does_not_stop_the_others(tmp_path, capsys, command):
     make(tmp_path / "A.ttf", fea=KERN)
     (tmp_path / "B.ttf").write_bytes(b"not a font")
     make(tmp_path / "C.ttf", fea=KERN)
-    assert main([command, str(tmp_path)]) == 1
+    assert main([*command, str(tmp_path)]) == 1
     out = " ".join(capsys.readouterr().out.split())
     assert "B.ttf" in out and "C.ttf" in out and "1 font(s) could not be read" in out
 
@@ -172,7 +169,7 @@ def test_one_unreadable_font_does_not_stop_the_others(tmp_path, capsys, command)
 def test_an_out_of_order_coverage_that_fonttools_repairs_is_noticed(tmp_path, capsys):
     path = make(tmp_path / "Probe.ttf", [f"{g}.sc" for g in LETTERS[26:]], unsorted_fea(), swap_coverage_ranges)
     assert main(["sort", "--dry-run", str(path)]) == 0
-    assert "Would sort 1" in " ".join(capsys.readouterr().out.split())
+    assert "sort: 1 Coverage table(s)" in " ".join(capsys.readouterr().out.split())
 
 
 def unsorted_fea():

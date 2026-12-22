@@ -36,9 +36,6 @@ fontcatalyst = "fontcatalyst.cli:main"
 [tool.setuptools]
 packages = ["fontcatalyst", "fontcatalyst.opentype", "FontCore"]
 
-[tool.setuptools.package-data]
-"fontcatalyst.opentype" = ["data/*.json"]
-
 [tool.setuptools.package-dir]
 "fontcatalyst" = "fontcatalyst"
 "FontCore" = "FontCore"

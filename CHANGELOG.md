@@ -1,5 +1,34 @@
 # Changelog
 
+## [Unreleased]
+
+The features commands are rebuilt around the naming rules font editors publish. They do more, touch fewer fonts, and are about a quarter of the code.
+
+### Fixed
+- `fi`, `fl` and other f-ligatures are switched on only when the glyph is about as tall and wide as its letters. Before, a font with a star or a blank in that slot showed it in ordinary words. Ligatures that are left out are named, and monospaced fonts get none.
+- Small capitals work on words with `fi` and `ff`. The ligatures used to form first.
+- `connect` no longer refuses a feature because the font has its opposite, such as oldstyle figures in a font with lining figures.
+- The default figures are the style without an ending in its name, so lining, tabular and proportional figures go the right way.
+- `aalt` lists the alternates only. It used to list the normal glyph first, so it did nothing.
+- Capitals named `A.sc` are no longer put in the small capitals feature for lowercase letters by mistake. When a font has only one set of small capitals, both features use it.
+- Alternates of combining accents, such as `acutecomb.case`, are marked as accents too.
+
+### Added
+- `connect` builds fractions, ordinals and case-sensitive forms, and reads many more names: `.sup`, `.num`, `.cap`, `.tab`, and older ones such as `Asmall` and `oneoldstyle`.
+- `connect --add TAGS` adds features by name to a font that already has some. They go ahead of the font's ligatures, and its own rules stay as they are.
+- `scan` lists the glyphs no feature uses. `-v` names them.
+
+### Changed
+- `connect` and `pipeline` build features only for fonts that have none. Finished fonts are left alone unless you name a feature with `--add`.
+- `connect` and `aalt` no longer write `.fea` files. `-v` shows the feature code.
+- `pipeline` runs `wrap`, `connect` and `sort`. Fonts it builds features for get an `aalt` feature as part of that.
+- `scan` prints one short block per font. `verify` lists only fonts with something to report, and no longer counts unused glyphs as an error.
+- `wrap` leaves ligatures to `connect`, and no longer writes evenly spaced ligature carets.
+
+### Removed
+- `--include-low`, `--include-manual`, `--report-dir`, `--write-report`, `--no-aalt` and `--no-verify`, and with them the `otl_reports` folders.
+- The bundled feature conflict list. It says which features can't be switched on together, not which ones a font can't have.
+
 ## [1.9.0] - 2026-12-22
 
 ### Fixed: features that could be lost

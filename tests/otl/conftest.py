@@ -5,11 +5,6 @@ from __future__ import annotations
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from fontTools.ttLib import newTable
-from fontTools.ttLib.tables import otTables
-
-from fontcatalyst.opentype.wrapper_helpers import empty_otl_table
-
 
 
 def _empty_glyph():
@@ -36,25 +31,3 @@ def minimal_font(glyph_names: list[str]):
         cmap[49] = "one"
     fb.setupCharacterMap(cmap or {0xA0: ".notdef"})
     return fb.font
-
-
-def add_empty_otl_shell(font) -> None:
-    """Add empty GSUB/GDEF/GPOS so connect can merge rules (post-wrap shape)."""
-    if "GSUB" not in font:
-        gsub = newTable("GSUB")
-        gsub.table = empty_otl_table(otTables.GSUB)
-        font["GSUB"] = gsub
-
-    if "GDEF" not in font:
-        gdef = newTable("GDEF")
-        gdef.table = otTables.GDEF()
-        gdef.table.Version = 0x00010000
-        gdef.table.GlyphClassDef = None
-        gdef.table.AttachList = None
-        gdef.table.LigCaretList = None
-        font["GDEF"] = gdef
-
-    if "GPOS" not in font:
-        gpos = newTable("GPOS")
-        gpos.table = empty_otl_table(otTables.GPOS)
-        font["GPOS"] = gpos
